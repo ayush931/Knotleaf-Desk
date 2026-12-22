@@ -3,10 +3,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Eye, EyeOff, Mail, Send } from "lucide-react";
 import { authClient } from "@/lib/authClient";
 import { INVITE_NOTE_LIMIT, INVITE_RECIPIENT_LIMIT, parseInviteAddresses, type InviteKind, type InviteResult } from "@/lib/inviteRules";
+import { containsLink } from "@/lib/emailRules.mjs";
 import { getRoomHostAccess } from "@/lib/roomAccess";
 import { AccountButton } from "./AccountButton";
 
-interface Status { configured: boolean; accounts: boolean; supported: boolean; signedIn: boolean }
+interface Status { configured: boolean; accounts: boolean; supported: boolean; signedIn: boolean; verified: boolean }
 const ENDPOINT = "/api/rooms/invite";
 const field = "mt-1 block w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 disabled:opacity-50";
 const secondary = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50";
@@ -51,7 +52,8 @@ export function EmailInvites({ roomId, active }: { roomId: string; active: boole
       : !status.supported ? <Message>This site can’t confirm who hosts a room, so it can’t email invitations. Copy the link above instead.</Message>
       : !status.accounts ? <Message>Emailing invitations needs an account, and accounts are not set up on this site. Copy the link above instead.</Message>
       : !status.signedIn ? <SignIn onSignedIn={check} />
-      : <InviteForm roomId={roomId} hostToken={host} onSignedOut={() => setStatus({ ...status, signedIn: false })} />}
+      : !status.verified ? <VerifyEmail roomId={roomId} onCheck={check} />
+      : <InviteForm roomId={roomId} hostToken={host} onStatus={change => setStatus({ ...status, ...change })} />}
   </section>;
 }
 function Message({ children }: { children: React.ReactNode }) {
@@ -63,20 +65,45 @@ function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   return <><Message>Sign in to email this link. Invitations show your name.</Message><AccountButton /></>;
 }
 
-function InviteForm({ roomId, hostToken, onSignedOut }: { roomId: string; hostToken: string; onSignedOut: () => void }) {
+/** Password accounts can use any address, so sending waits until its owner confirms it. */
+function VerifyEmail({ roomId, onCheck }: { roomId: string; onCheck: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false), [sent, setSent] = useState(false), [error, setError] = useState("");
+  const send = async () => {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "verify", roomId }), signal: AbortSignal.timeout(65000) });
+      const data = await response.json().catch(() => null);
+      if (response.status === 401 || data?.verified) await onCheck();
+      else if (response.ok) setSent(true);
+      else setError(typeof data?.error === "string" ? data.error : "Could not send the verification email. Try again shortly.");
+    } catch { setError("Could not send the verification email. Check your connection and try again."); }
+    finally { setBusy(false); }
+  };
+  return <>
+    <Message>{sent ? "Verification email sent. Open the link in it within one hour, then check again here." : "Confirm your account’s email address before sending invitations. This stops anyone from sending email in someone else’s name. You can still copy the link above."}</Message>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={busy} className={secondary} onClick={() => void send()}>{busy ? "Sending…" : sent ? "Send again" : "Send verification email"}</button>
+      {sent && <button type="button" disabled={busy} className={secondary} onClick={() => void onCheck()}>Check again</button>}
+    </div>
+    <p role="alert" className="text-xs text-neutral-300 empty:hidden">{error}</p>
+  </>;
+}
+
+function InviteForm({ roomId, hostToken, onStatus }: { roomId: string; hostToken: string; onStatus: (change: Partial<Status>) => void }) {
   const id = useId();
   const [recipients, setRecipients] = useState(""), [note, setNote] = useState(""), [kind, setKind] = useState<InviteKind>("invite");
-  const [busy, setBusy] = useState<"" | "preview" | "send">(""), [error, setError] = useState(""), [invalid, setInvalid] = useState(false);
+  const [busy, setBusy] = useState<"" | "preview" | "send">(""), [error, setError] = useState(""), [invalid, setInvalid] = useState<"" | "to" | "note">("");
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null), [results, setResults] = useState<InviteResult[]>([]);
-  const pending = useRef<AbortController | null>(null), addresses = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef<AbortController | null>(null), addresses = useRef<HTMLTextAreaElement>(null), noteField = useRef<HTMLTextAreaElement>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const local = typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
-  const refuse = (message: string) => { setError(message); setInvalid(true); setResults([]); addresses.current?.focus(); };
+  const refuse = (message: string, target: "to" | "note" = "to") => { setError(message); setInvalid(target); setResults([]); (target === "to" ? addresses : noteField).current?.focus(); };
 
+  const noteAllowed = () => { if (!containsLink(note)) return true; refuse("Remove links and web addresses from your note. The email already includes the board link.", "note"); return false; };
   const request = async (action: "preview" | "send", emails?: string[]) => {
     if (pending.current) return;
     const controller = pending.current = new AbortController();
-    setBusy(action); setError(""); setInvalid(false); setResults([]);
+    setBusy(action); setError(""); setInvalid(""); setResults([]);
     try {
       const response = await fetch(ENDPOINT, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -85,10 +112,11 @@ function InviteForm({ roomId, hostToken, onSignedOut }: { roomId: string; hostTo
       });
       const data = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
-      if (response.status === 401) { onSignedOut(); return; }
+      if (response.status === 401) { onStatus({ signedIn: false }); return; }
+      if (data?.code === "UNVERIFIED") { onStatus({ verified: false }); return; }
       if (!response.ok) {
         const message = typeof data?.error === "string" ? data.error : "Email is unavailable right now. Try again shortly.";
-        if (data?.code === "RECIPIENTS") refuse(message); else setError(message);
+        if (data?.code === "RECIPIENTS") refuse(message); else if (data?.code === "NOTE") refuse(message, "note"); else setError(message);
         return;
       }
       if (action === "preview") setPreview(data);
@@ -107,7 +135,7 @@ function InviteForm({ roomId, hostToken, onSignedOut }: { roomId: string; hostTo
     if (bad.length) refuse(`Check ${bad.length === 1 ? "this address" : "these addresses"}: ${bad.slice(0, 3).join(", ")}${bad.length > 3 ? "…" : ""}`);
     else if (!emails.length) refuse("Enter at least one email address.");
     else if (emails.length > INVITE_RECIPIENT_LIMIT) refuse(`Send to up to ${INVITE_RECIPIENT_LIMIT} people at a time. You entered ${emails.length}.`);
-    else void request("send", emails);
+    else if (noteAllowed()) void request("send", emails);
   };
   const sent = results.filter(item => item.status === "sent").length, noun = kind === "reminder" ? "reminder" : "invitation";
 
@@ -118,16 +146,17 @@ function InviteForm({ roomId, hostToken, onSignedOut }: { roomId: string; hostTo
     </fieldset>
     <div>
       <label htmlFor={`${id}-to`} className="text-xs text-neutral-400">Email addresses</label>
-      <textarea ref={addresses} id={`${id}-to`} rows={2} inputMode="email" autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={!!busy} value={recipients} aria-invalid={invalid} aria-describedby={`${id}-to-help${invalid ? ` ${id}-error` : ""}`} onChange={event => { setRecipients(event.target.value); setInvalid(false); setError(""); }} className={`${field} resize-y`} />
+      <textarea ref={addresses} id={`${id}-to`} rows={2} inputMode="email" autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={!!busy} value={recipients} aria-invalid={invalid === "to"} aria-describedby={`${id}-to-help${invalid === "to" ? ` ${id}-error` : ""}`} onChange={event => { setRecipients(event.target.value); setInvalid(""); setError(""); }} className={`${field} resize-y`} />
       <p id={`${id}-to-help`} className="mt-1 text-[11px] leading-relaxed text-neutral-500">Up to {INVITE_RECIPIENT_LIMIT}, separated by commas or new lines. Each person gets their own email. Addresses aren’t saved{kind === "reminder" ? ", so enter them again" : ""}.</p>
     </div>
     <div>
       <label htmlFor={`${id}-note`} className="text-xs text-neutral-400">Note (optional)</label>
-      <textarea id={`${id}-note`} rows={2} maxLength={INVITE_NOTE_LIMIT} disabled={!!busy} value={note} onChange={event => { setNote(event.target.value); setPreview(null); }} className={`${field} resize-y`} />
+      <textarea ref={noteField} id={`${id}-note`} aria-invalid={invalid === "note"} aria-describedby={`${id}-note-help${invalid === "note" ? ` ${id}-error` : ""}`} rows={2} maxLength={INVITE_NOTE_LIMIT} disabled={!!busy} value={note} onChange={event => { setNote(event.target.value); setPreview(null); setInvalid(""); setError(""); }} className={`${field} resize-y`} />
+      <p id={`${id}-note-help`} className="mt-1 text-[11px] leading-relaxed text-neutral-500">Links aren’t allowed here. The email already includes the board link.</p>
     </div>
     {local && <p className="text-[11px] leading-relaxed text-neutral-500">This is a localhost address, so the emailed link works only on this computer.</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" aria-expanded={!!preview} disabled={!!busy} onClick={() => preview ? setPreview(null) : void request("preview")} className={secondary}>{preview ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}{busy === "preview" ? "Loading preview…" : preview ? "Hide preview" : "Preview email"}</button>
+      <button type="button" aria-expanded={!!preview} disabled={!!busy} onClick={() => preview ? setPreview(null) : noteAllowed() && void request("preview")} className={secondary}>{preview ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}{busy === "preview" ? "Loading preview…" : preview ? "Hide preview" : "Preview email"}</button>
       <button type="submit" disabled={!!busy} className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg ui-primary px-3 py-2 text-sm hover:bg-neutral-500 disabled:opacity-50"><Send aria-hidden="true" className="h-4 w-4" />{busy === "send" ? "Sending…" : `Send ${noun}`}</button>
     </div>
     <p id={`${id}-error`} role="alert" className="break-words text-xs text-neutral-300 empty:hidden">{error}</p>

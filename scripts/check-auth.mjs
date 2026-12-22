@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { authConfiguration } from '../server/auth.mjs';
@@ -7,6 +8,14 @@ import { createLocalDeskAuth as createDeskAuth } from '../server/auth-local.mjs'
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'knotleaf-auth-'));
 const env = { NODE_ENV: 'test', AUTH_DATA_DIR: directory, BETTER_AUTH_URL: 'http://localhost:3000', GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret' };
+// An in-process mail server: nothing leaves this machine.
+const mail = [], smtp = net.createServer(socket => {
+  let text = '', data = false; socket.on('error', () => {}); socket.write('220 test\r\n');
+  socket.on('data', chunk => { text += chunk; if (data) { if (!text.endsWith('\r\n.\r\n')) return; mail.push(text); data = false; text = ''; socket.write('250 ok\r\n'); return; }
+    if (!text.endsWith('\r\n')) return; data = /^DATA/i.test(text); text = ''; socket.write(data ? '354 go\r\n' : '250 ok\r\n'); });
+});
+await new Promise(resolve => smtp.listen(0, '127.0.0.1', resolve));
+Object.assign(env, { SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.address().port), SMTP_FROM: 'desk@example.com' });
 let instance;
 try {
   assert.equal(authConfiguration({ NODE_ENV: 'production' }).enabled, false);
@@ -38,6 +47,17 @@ try {
   const signin = await request('sign-in/email', credentials);
   assert.equal(signin.status, 200);
   const persistedCookie = signin.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+  // Verification is optional for signing in, never sent by itself, and sent only for the signed-in address.
+  assert.equal((await signin.clone().json()).user.emailVerified, false); assert.equal(mail.length, 0);
+  assert.equal((await request('send-verification-email', { email: credentials.email })).status, 404);
+  const headers = new Headers({ Cookie: persistedCookie });
+  await assert.rejects(instance.auth.api.sendVerificationEmail({ headers, body: { email: 'victim@example.com', callbackURL: '/r/code' } }));
+  await instance.auth.api.sendVerificationEmail({ headers, body: { email: credentials.email, callbackURL: '/r/code' } });
+  assert.equal(mail.length, 1); assert.match(mail[0], /^To: person@example\.com\r$/m);
+  const link = mail[0].replace(/=\r\n/g, '').replace(/=3D/g, '=').match(/^http:\/\/localhost:3000\/api\/auth\/(verify-email\S+)\r$/m)[1];
+  const verified = await request(link);
+  assert.equal(verified.status, 302); assert.equal(verified.headers.get('location'), '/r/code');
+  assert.equal((await (await request('get-session', undefined, persistedCookie)).json()).user.emailVerified, true);
   assert.equal((await request('sign-out', {}, cookie)).status, 200);
   assert.equal(await (await request('get-session', undefined, cookie)).json(), null);
   const social = await request('sign-in/social', { provider: 'google', callbackURL: '/canvas/board?call=1', errorCallbackURL: '/?auth_error=google', disableRedirect: true });
@@ -60,8 +80,9 @@ try {
   assert.equal((await (await request('get-session', undefined, persistedCookie)).json()).user.email, credentials.email);
   const contents = await readFile(path.join(directory, 'accounts.sqlite'));
   assert.ok(!contents.includes(Buffer.from(credentials.password)));
-  console.log('Auth checks passed: signup, validation, origin protection, credential errors, session/revocation, Google state/PKCE/return URL, durable rate limits and password hashing.');
+  console.log('Auth checks passed: signup, validation, origin protection, credential errors, optional email verification, session/revocation, Google state/PKCE/return URL, durable rate limits and password hashing.');
 } finally {
   await instance?.close();
+  smtp.close();
   await rm(directory, { recursive: true, force: true });
 }

@@ -243,13 +243,18 @@
                     },
                     "signedIn": {
                       "type": "boolean"
+                    },
+                    "verified": {
+                      "type": "boolean",
+                      "description": "Whether the signed-in account can send."
                     }
                   },
                   "required": [
                     "configured",
                     "accounts",
                     "supported",
-                    "signedIn"
+                    "signedIn",
+                    "verified"
                   ]
                 }
               }
@@ -259,7 +264,7 @@
       },
       "post": {
         "operationId": "previewOrSendInvite",
-        "description": "Requires an allowed Origin, a session cookie and the room host token. The link and expiry date are built on the server. Each recipient gets a separate message.",
+        "description": "Requires an allowed Origin and a session cookie, checked before the body is read. The link and expiry date are built on the server. Each recipient gets a separate message.",
         "parameters": [
           {
             "name": "Origin",
@@ -281,8 +286,10 @@
                     "type": "string",
                     "enum": [
                       "preview",
-                      "send"
-                    ]
+                      "send",
+                      "verify"
+                    ],
+                    "description": "verify emails a confirmation link to the signed-in account and needs only roomId. preview and send also need kind and hostToken; send needs recipients and a verified account."
                   },
                   "kind": {
                     "type": "string",
@@ -301,7 +308,8 @@
                   },
                   "note": {
                     "type": "string",
-                    "maxLength": 500
+                    "maxLength": 500,
+                    "description": "Plain text. Links are refused."
                   },
                   "recipients": {
                     "type": "array",
@@ -314,9 +322,7 @@
                 },
                 "required": [
                   "action",
-                  "kind",
-                  "roomId",
-                  "hostToken"
+                  "roomId"
                 ]
               }
             }
@@ -324,7 +330,7 @@
         },
         "responses": {
           "200": {
-            "description": "Preview, or one result per recipient. Check each status: a 200 can include failures.",
+            "description": "Preview, verification result, or one result per recipient. Check each status: a 200 can include failures.",
             "content": {
               "application/json": {
                 "schema": {
@@ -375,6 +381,17 @@
                       "required": [
                         "results"
                       ]
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "verified"
+                      ],
+                      "properties": {
+                        "verified": {
+                          "type": "boolean"
+                        }
+                      }
                     }
                   ]
                 }
@@ -418,7 +435,7 @@
             }
           },
           "403": {
-            "description": "Origin not allowed, or not the room host.",
+            "description": "Origin not allowed, not the room host, or email address not verified.",
             "content": {
               "application/json": {
                 "schema": {

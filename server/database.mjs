@@ -78,7 +78,7 @@ export function createRoomStore(url = process.env.DATABASE_URL, directory = proc
       return rows.map(row => row.id);
     },
     /** Counts invitation emails before they are sent. All windows are reserved together or not at all. */
-    async reserveInvites(windows, amount) {
+    async reserveInvites(windows) {
       await initialize();
       const client = await pool.connect();
       let failure;
@@ -87,7 +87,7 @@ export function createRoomStore(url = process.env.DATABASE_URL, directory = proc
         for (const window of windows) {
           const { rowCount } = await client.query(`INSERT INTO knotleaf_invite_counts (scope_key,window_start,sent) VALUES ($1,$2,$3)
             ON CONFLICT (scope_key,window_start) DO UPDATE SET sent=knotleaf_invite_counts.sent+EXCLUDED.sent
-            WHERE knotleaf_invite_counts.sent+EXCLUDED.sent <= $4 RETURNING sent`, [window.key, new Date(window.start), amount, window.limit]);
+            WHERE knotleaf_invite_counts.sent+EXCLUDED.sent <= $4 RETURNING sent`, [window.key, new Date(window.start), window.amount, window.limit]);
           if (!rowCount) { await client.query('ROLLBACK'); return window; }
         }
         await client.query("DELETE FROM knotleaf_invite_counts WHERE window_start < now() - interval '48 hours'");

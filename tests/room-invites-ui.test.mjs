@@ -18,7 +18,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   document.body.innerHTML = '<div id="root"></div>'; root = createRoot(document.getElementById('root'));
-  id = crypto.randomUUID(); session = null; calls = []; status = { configured: true, accounts: true, supported: true, signedIn: true };
+  id = crypto.randomUUID(); session = null; calls = []; status = { configured: true, accounts: true, supported: true, signedIn: true, verified: true };
   respond = async () => Response.json({ results: [] });
   globalThis.fetch = async (url, options = {}) => {
     if (options.method !== 'POST') return String(url) === '/api/rooms/invite' ? (status ? Response.json(status) : new Response(null, { status: 503 })) : Response.json({ enabled: true, google: false });
@@ -46,7 +46,7 @@ test('the link lifetime and exact date are stated before and after a room exists
 });
 test('people who cannot send are told why and keep the copyable link', async () => {
   for (const [change, text] of [[{ configured: false }, 'Email is not set up on this site'], [{ supported: false }, 'can’t confirm who hosts a room'], [{ accounts: false }, 'accounts are not set up'], [{ signedIn: false }, 'Sign in to email this link']]) {
-    status = { configured: true, accounts: true, supported: true, signedIn: true, ...change }; await open();
+    status = { configured: true, accounts: true, supported: true, signedIn: true, verified: true, ...change }; await open();
     expect(dialog().textContent).toContain(text); expect(form()).toBeUndefined(); expect(document.querySelector('[aria-label="Room invite link"]').value).toContain('/r/');
     if (change.signedIn === false) expect(dialog().querySelector('[aria-label="Sign in"]')).not.toBeNull();
     await act(async () => root.unmount()); root = (await import('react-dom/client')).createRoot(document.getElementById('root'));
@@ -56,7 +56,7 @@ test('a guest sees who can send, and a failed check can be retried', async () =>
   await open({ host: false }); expect(dialog().textContent).toContain('Only the person who created this room can email invitations');
   await act(async () => root.unmount()); root = createRoot(document.getElementById('root')); id = crypto.randomUUID();
   status = null; await open(); expect(dialog().textContent).toContain('Could not check email settings');
-  status = { configured: true, accounts: true, supported: true, signedIn: true }; await act(async () => button('Try again').click()); await act(async () => {}); expect(form()).toBeTruthy();
+  status = { configured: true, accounts: true, supported: true, signedIn: true, verified: true }; await act(async () => button('Try again').click()); await act(async () => {}); expect(form()).toBeTruthy();
 });
 test('addresses are checked before sending, with the field focused and described', async () => {
   await open();
@@ -97,4 +97,16 @@ test('limits, lost connections and an ended session keep the typed addresses or 
   respond = async () => Response.json({ code: 'LIMIT', error: 'You have reached the limit.' }, { status: 429 }); await submit(); expect(document.querySelector('form [role=alert]').textContent).toBe('You have reached the limit.'); expect(addresses().value).toBe('a@example.com');
   respond = async () => { throw new Error('offline'); }; await submit(); expect(document.querySelector('form [role=alert]').textContent).toContain('Could not confirm whether your emails were sent'); expect(addresses().value).toBe('a@example.com');
   await act(async () => button('Close collaboration')?.click()); respond = async () => Response.json({ code: 'SIGNED_OUT' }, { status: 401 }); await submit(); expect(dialog().textContent).toContain('Sign in to email this link');
+});
+test('an unverified host is told why and can request the verification email', async () => {
+  status = { ...status, verified: false }; await open(); expect(form()).toBeUndefined(); expect(dialog().textContent).toContain('Confirm your account’s email address');
+  respond = async () => Response.json({ error: 'Limit reached.' }, { status: 429 }); await act(async () => button('Send verification email').click()); expect(dialog().textContent).toContain('Limit reached.');
+  respond = async () => Response.json({ verified: false }); await act(async () => button('Send verification email').click());
+  expect(calls.at(-1).body).toEqual({ action: 'verify', roomId: id }); expect(dialog().textContent).toContain('Verification email sent');
+  status = { ...status, verified: true }; await act(async () => button('Check again').click()); await act(async () => {}); expect(form()).toBeTruthy();
+  respond = async () => Response.json({ code: 'UNVERIFIED' }, { status: 403 }); await type(addresses(), 'a@example.com'); await submit(); expect(button('Send verification email')).toBeTruthy();
+});
+test('a link in the note is refused beside the note, before anything is sent', async () => {
+  await open(); await type(addresses(), 'a@example.com'); const note = document.querySelector('textarea[maxlength="500"]'); await type(note, 'see evil.com'); await submit();
+  expect(calls).toEqual([]); expect(document.activeElement).toBe(note); expect(note.getAttribute('aria-invalid')).toBe('true'); expect(document.querySelector('form [role=alert]').textContent).toContain('Remove links');
 });

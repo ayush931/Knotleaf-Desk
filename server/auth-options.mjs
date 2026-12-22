@@ -1,5 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
+import { smtpSettings } from './smtp.mjs';
 
 export function authConfiguration(env = process.env) {
   const production = env.NODE_ENV === 'production';
@@ -19,6 +20,13 @@ export function createConfiguredDeskAuth(env, database, secret, close) {
     database,
     trustedOrigins: [config.baseURL],
     emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
+    // Only invitations need a verified address, so existing password accounts can still sign in without one.
+    ...(smtpSettings(env) ? { emailVerification: {
+      sendOnSignUp: false, sendOnSignIn: false, expiresIn: 60 * 60,
+      sendVerificationEmail: async data => { const { sendVerificationEmail } = await import('./verification-email.mjs'); await sendVerificationEmail(data, env); },
+    } } : {}),
+    // The public route accepts signed-out requests. /api/rooms/invite sends instead, with its own limits.
+    disabledPaths: ['/send-verification-email'],
     socialProviders: config.google ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {},
     // An unverified password account must never silently merge with Google identity.
     account: { modelName: 'knotleaf_auth_account', accountLinking: { enabled: false } },

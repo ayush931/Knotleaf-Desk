@@ -15,6 +15,8 @@ function dependencies(request: NextRequest): InviteDependencies {
     baseURL,
     accounts: enabled,
     getUser: async headers => (await (await getDeskAuth()).auth.api.getSession({ headers }))?.user ?? null,
+    getSecret: async () => (await (await getDeskAuth()).auth.$context).secret,
+    sendVerification: async (headers, email, callbackURL) => (await getDeskAuth()).auth.api.sendVerificationEmail({ headers, body: { email, callbackURL } }),
     store: hostRoomStore(),
   };
 }

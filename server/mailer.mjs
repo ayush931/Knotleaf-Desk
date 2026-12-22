@@ -1,31 +1,11 @@
 import { createTransport } from 'nodemailer';
-import { isInviteAddress } from '../lib/inviteRules.ts';
 
-/** Returns null unless every setting needed to send is present, so the app can say email is not set up.
- * @param {Record<string, string | undefined>} [env] */
-export function smtpSettings(env = process.env) {
-  const host = env.SMTP_HOST?.trim(), user = env.SMTP_USER?.trim(), pass = env.SMTP_PASS;
-  const sender = (env.SMTP_FROM?.trim() || user || '').match(/^(?:"?([^"<>]*?)"?\s*<([^<>\s]+)>|(\S+))$/);
-  const address = sender?.[2] || sender?.[3], port = Number(env.SMTP_PORT?.trim() || 587);
-  if (!host || !isInviteAddress(address) || !!user !== !!pass || !Number.isInteger(port) || port < 1 || port > 65535) return null;
-  const local = ['localhost', '127.0.0.1', '::1'].includes(host), secure = port === 465;
-  return {
-    from: { name: sender?.[1]?.trim() || 'Knotleaf Desk', address },
-    transport: {
-      host, port, secure,
-      requireTLS: !secure && !local,
-      ...(user ? { auth: { user, pass } } : {}),
-      pool: true, maxConnections: 3,
-      connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
-      disableFileAccess: true, disableUrlAccess: true,
-    },
-  };
-}
-export const createInviteTransport = settings => createTransport(settings.transport);
+export const createMailTransport = settings => createTransport(settings.transport);
 
 /** Whether an attempt reached the point where the server may already have accepted the message. */
 function outcome(error) {
-  if (error?.code === 'EENVELOPE' && error.command === 'RCPT TO') return { status: 'rejected' };
+  // 4xx means try later (greylisting, full mailbox), so only a permanent refusal blames the address.
+  if (error?.code === 'EENVELOPE' && error.command === 'RCPT TO') return { status: error.responseCode >= 500 ? 'rejected' : 'failed' };
   if (['EMESSAGE', 'ESTREAM'].includes(error?.code)) return { status: 'failed' };
   const refused = ['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'].includes(error?.originalCode);
   const lost = error?.timeoutType === 'SOCKET_TIMEOUT' || (['ECONNECTION', 'ESOCKET'].includes(error?.code) && !refused);
@@ -38,7 +18,7 @@ function outcome(error) {
  * @param {{ transport: any, from: object, replyTo?: object, email: { subject: string, html: string, text: string }, recipients: string[], deadlineMs?: number, onError?: (error: any) => void }} options
  * @returns {Promise<{ email: string, status: import('../lib/inviteRules').InviteStatus }[]>}
  */
-export async function deliverInvites({ transport, from, replyTo, email, recipients, deadlineMs = 45000, onError = () => {} }) {
+export async function deliverMail({ transport, from, replyTo, email, recipients, deadlineMs = 45000, onError = () => {} }) {
   const results = recipients.map(address => ({ email: address, status: 'failed' }));
   let next = 0, stopped = false, timer;
   const work = async () => {

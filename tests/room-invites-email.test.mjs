@@ -1,5 +1,6 @@
 import { test, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
@@ -8,20 +9,24 @@ import { createRoomStore } from '../server/database.mjs';
 import { hostRoomStore, shareRoomStore } from '../server/shared-room-store.mjs';
 import { issueHostAccess } from '../server/host-access.mjs';
 import { renderInviteEmail } from '../server/invite-email.mjs';
-import { createMemoryInviteCounter, INVITE_LIMITS, inviteWindows } from '../server/invite-limits.mjs';
-import { deliverInvites, smtpSettings } from '../server/invite-mailer.mjs';
+import { createMemoryInviteCounter, INVITE_LIMITS, inviteWindows, recipientKey } from '../server/invite-limits.mjs';
+import { createMailTransport, deliverMail } from '../server/mailer.mjs';
+import { smtpSettings } from '../server/smtp.mjs';
+import { renderVerificationEmail } from '../server/verification-email.mjs';
+import { containsLink, isEmailAddress, neutralizeLinks } from '../lib/emailRules.mjs';
 import { handleInvite, inviteStatus } from '../server/room-invites.ts';
-import { INVITE_NOTE_LIMIT, isInviteAddress, parseInviteAddresses } from '../lib/inviteRules.ts';
+import { INVITE_NOTE_LIMIT, parseInviteAddresses } from '../lib/inviteRules.ts';
 import { ROOM_LIFETIME_MS } from '../lib/roomExpiry.mjs';
 import { shortRoomCode } from '../lib/shortRoomCode.ts';
 
 const base = 'https://desk.example', env = { SMTP_HOST: 'smtp.example.com', SMTP_PORT: '587', SMTP_USER: 'desk@example.com', SMTP_PASS: 'smtp-secret' };
 const createdAt = Date.UTC(2026, 11, 22, 14, 5), realNow = Date.now, realError = console.error;
-let directory, store, id, host, user, sent, logged;
+const secret = 'test-secret-'.repeat(5);
+let directory, store, id, host, user, sent, logged, verifications;
 beforeEach(async () => {
   Date.now = () => createdAt + 1000;
   directory = await mkdtemp(path.join(os.tmpdir(), 'knotleaf-invites-')); store = createRoomStore('', directory);
-  id = crypto.randomUUID(); host = issueHostAccess(); sent = []; logged = [];
+  id = crypto.randomUUID(); host = issueHostAccess(); sent = []; logged = []; verifications = []; store.reserveInvites = createMemoryInviteCounter();
   user = { id: crypto.randomUUID(), name: 'Ada Lovelace', email: 'ada@example.com', emailVerified: true };
   await store.create(id, 'Lesson plan · shared', 'state', { title: 'Lesson plan', elements: [], markdownNotes: '' }, null, createdAt, host.hash);
   console.error = (...args) => logged.push(JSON.stringify(args));
@@ -33,7 +38,7 @@ const stub = (respond = () => {}) => () => {
   const json = nodemailer.createTransport({ jsonTransport: true });
   return { async sendMail(message) { respond(message); const info = await json.sendMail(message); sent.push({ envelope: info.envelope, ...JSON.parse(info.message) }); return info; }, close() {} };
 };
-const dependencies = overrides => ({ allowedOrigins: new Set([base]), baseURL: base, accounts: true, getUser: async () => user, store, env, createTransport: stub(), ...overrides });
+const dependencies = overrides => ({ allowedOrigins: new Set([base]), baseURL: base, accounts: true, getUser: async () => user, getSecret: async () => secret, sendVerification: async (headers, email, callback) => { verifications.push([email, callback]); }, store, env, createTransport: stub(), ...overrides });
 const post = async (body, overrides = {}, headers = {}) => {
   const response = await handleInvite(new Request(`${base}/api/rooms/invite`, { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify({ action: 'send', kind: 'invite', roomId: id, hostToken: host.token, recipients: ['grace@example.com'], ...body }) }), dependencies(overrides));
   return { status: response.status, headers: response.headers, ...await response.json() };
@@ -60,13 +65,13 @@ test('every user-supplied value is escaped and cannot break out of a header', ()
   const attack = `<img src=x onerror="a('b')">&`, email = renderInviteEmail({ kind: 'invite', senderName: `Ada\r\nBcc: victim@example.com\u202e`, senderEmail: '"><b>@x', boardTitle: attack, note: attack, url: `${base}/r/code`, expiresAt: createdAt });
   expect(email.html).not.toContain('<img'); expect(email.html).not.toContain('<b>');
   expect(email.html).toContain('&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;');
-  expect(email.subject).not.toMatch(/[\r\n\u202e]/); expect(email.subject).toStartWith('Ada Bcc: victim@example.com invited you');
+  expect(email.subject).not.toMatch(/[\r\n\u202e]/); expect(email.subject).toStartWith('Ada Bcc: victim@example. com invited you');
   const long = renderInviteEmail({ kind: 'invite', senderName: 'n'.repeat(500), boardTitle: '🌿'.repeat(500), url: base, expiresAt: createdAt });
   expect([...long.subject].length).toBeLessThan(190); expect(long.subject.isWellFormed()).toBe(true);
 });
 test('addresses are strictly validated and de-duplicated', () => {
-  for (const good of ['a@example.com', "o'neil+tag@mail.example.co.uk", 'x@xn--bcher-kva.example']) expect(isInviteAddress(good)).toBe(true);
-  for (const bad of ['', 'a', 'a@b', 'a@@b.com', '.a@b.com', 'a..b@c.com', 'a@-b.com', 'a@b.com\r\nBcc: c@d.com', 'a@b.com\n', 'A <a@b.com>', '"a b"@c.com', 'a@b.com,c@d.com', 'a%b.com@relay.com', 'a(x)@b.com', 'é@b.com', `${'a'.repeat(65)}@b.com`, `a@${'b.'.repeat(130)}com`, 7, null, { address: 'a@b.com' }]) expect(isInviteAddress(bad)).toBe(false);
+  for (const good of ['a@example.com', "o'neil+tag@mail.example.co.uk", 'x@xn--bcher-kva.example']) expect(isEmailAddress(good)).toBe(true);
+  for (const bad of ['', 'a', 'a@b', 'a@@b.com', '.a@b.com', 'a..b@c.com', 'a@-b.com', 'a@b.com\r\nBcc: c@d.com', 'a@b.com\n', 'A <a@b.com>', '"a b"@c.com', 'a@b.com,c@d.com', 'a%b.com@relay.com', 'a(x)@b.com', 'é@b.com', `${'a'.repeat(65)}@b.com`, `a@${'b.'.repeat(130)}com`, 7, null, { address: 'a@b.com' }]) expect(isEmailAddress(bad)).toBe(false);
   expect(parseInviteAddresses('a@b.com, A@B.com;c@d.com\n nope ')).toEqual({ emails: ['a@b.com', 'c@d.com'], invalid: ['nope'] });
 });
 
@@ -88,9 +93,61 @@ test('the preview is exactly what is sent and sends nothing', async () => {
   await post({ kind: 'reminder', note: 'Hi' });
   expect([sent[0].subject, sent[0].html]).toEqual([preview.subject, preview.html]);
 });
-test('an unverified account address is neither shown nor used for replies', async () => {
-  user.emailVerified = false; await post({});
-  expect(JSON.stringify(sent[0])).not.toContain('ada@example.com'); expect(sent[0].text).toContain('Ada Lovelace');
+test('an unverified account can preview without its address, but never reaches the mail server', async () => {
+  for (const emailVerified of [false, undefined, 'true']) {
+    user.emailVerified = emailVerified; let transports = 0;
+    expect(await post({}, { createTransport: () => { transports++; } })).toMatchObject({ status: 403, code: 'UNVERIFIED' }); expect(transports).toBe(0);
+    const preview = await post({ action: 'preview' }); expect(preview.status).toBe(200); expect(preview.html).toContain('Ada Lovelace'); expect(preview.html).not.toContain('ada@example.com');
+  }
+  user.emailVerified = true; expect((await post({})).status).toBe(200); expect(sent).toHaveLength(1);
+});
+test('verification emails go only to the signed-in account, are limited, and need email to be set up', async () => {
+  user.emailVerified = false; const verify = overrides => post({ action: 'verify', email: 'victim@example.com' }, overrides);
+  expect((await verify({ env: {} })).code).toBe('EMAIL_UNAVAILABLE'); expect((await verify({ getUser: async () => null })).status).toBe(401); expect(verifications).toEqual([]);
+  for (let n = 0; n < 3; n++) expect(await verify()).toMatchObject({ status: 200, verified: false });
+  expect(verifications).toEqual(Array(3).fill(['ada@example.com', `/r/${shortRoomCode(id)}`]));
+  user = { ...user, id: 'second', email: 'ada+two@example.com' }; expect((await verify()).status).toBe(429); expect(verifications).toHaveLength(3);
+  user = { ...user, id: 'third', email: 'new@example.com' }; expect((await verify({ sendVerification: async () => { throw new Error('smtp-secret'); } }))).toMatchObject({ status: 503, code: 'UNAVAILABLE' });
+  user.emailVerified = true; expect(await verify()).toMatchObject({ status: 200, verified: true }); expect(verifications).toHaveLength(3);
+  const email = renderVerificationEmail({ name: '<b>Ada</b> evil.com', url: `${base}/api/auth/verify-email?token=a&callbackURL=%2F` });
+  expect(email.html).toContain('&lt;b&gt;Ada&lt;/b&gt; evil. com'); expect(email.html).toContain('token=a&amp;callbackURL'); expect(email.html).not.toContain('<b>'); expect(email.text).toContain('one hour');
+});
+test('links are refused in notes and disarmed in names and titles', async () => {
+  for (const note of ['see https://evil.example', 'HTTP://x', 'www.evil.com', 'go to evil.com now', 'evil。com', 'evil\u200b.com', 'ev\u00adil.co\u2060m', 'mailto:a@b', 'a@evil.com', 'http://1.2.3.4', '1.2.3.4/x', 'пример.рф', 'xn--e1afmkfd.xn--p1ai']) {
+    expect(containsLink(note)).toBe(true); expect(await post({ note })).toMatchObject({ status: 400, code: 'NOTE' });
+  }
+  for (const note of ['', 'See you at 3.30 p.m. Bring v2.5, e.g. the plan... Thanks. Ada', 'Agenda: maps, notes']) expect(containsLink(note)).toBe(false);
+  expect(sent).toEqual([]);
+  for (const text of ['https://evil.com/a', 'hhttps://ttps://evil.com', 'www.evil.com', '1.2.3.4', 'a。com']) expect(containsLink(neutralizeLinks(text))).toBe(false);
+  user.name = 'Bank https://evil.com'; const other = crypto.randomUUID();
+  await store.create(other, 'Pay at www.evil.com · shared', '', { title: '', elements: [], markdownNotes: '' }, null, createdAt, host.hash);
+  await post({ roomId: other }); expect(sent[0].subject).toBe('Bank evil. com invited you to “Pay at www. evil. com”');
+  for (const text of [sent[0].text, sent[0].html, JSON.stringify(sent[0].replyTo)]) expect(text).not.toContain('evil.com');
+});
+test('a stranger is refused before the body is read, and an oversized upload is stopped early', async () => {
+  const upload = (overrides, headers = {}) => {
+    let pulled = 0, cancelled = false;
+    const body = new ReadableStream({ pull(controller) { pulled++; if (pulled > 1000) controller.close(); else controller.enqueue(new Uint8Array(8192)); }, cancel() { cancelled = true; } }, { highWaterMark: 0 });
+    const request = new Request(`${base}/api/rooms/invite`, { method: 'POST', headers: { Origin: base, ...headers }, body, duplex: 'half' });
+    return handleInvite(request, dependencies(overrides)).then(response => ({ status: response.status, pulled, cancelled, used: request.bodyUsed }));
+  };
+  expect(await upload({ getUser: async () => null })).toEqual({ status: 401, pulled: 0, cancelled: false, used: false });
+  expect(await upload({}, { Origin: 'https://evil.example' })).toMatchObject({ status: 403, pulled: 0, used: false });
+  expect(await upload()).toMatchObject({ status: 413, pulled: 3, cancelled: true });
+  expect(await upload({}, { 'Content-Length': '10' })).toMatchObject({ status: 413, pulled: 3, cancelled: true });
+  expect(await upload({}, { 'Content-Length': '999999' })).toMatchObject({ status: 413, pulled: 0 });
+});
+test('one address can receive only a few invitations a day from everyone together', async () => {
+  const seen = [], count = createMemoryInviteCounter(); store.reserveInvites = windows => { seen.push(windows); return count(windows); };
+  for (let n = 0; n < 3; n++) expect((await post({ recipients: ['victim@gmail.com'] })).status).toBe(200);
+  user = { ...user, id: 'second-sender' };
+  for (let n = 0; n < 2; n++) expect((await post({ recipients: ['Vic.tim+tag@googlemail.com'] })).status).toBe(200);
+  const refused = await post({ recipients: ['fresh@example.com', 'victim@gmail.com'] });
+  expect(refused).toMatchObject({ status: 429, code: 'LIMIT' }); expect(refused.error).not.toMatch(/victim|person|recipient|address|\d/i); expect(refused.results).toBeUndefined(); expect(sent).toHaveLength(5);
+  expect((await post({ recipients: ['fresh@example.com'] })).status).toBe(200);
+  expect(JSON.stringify([seen, logged])).not.toMatch(/victim|vic\.tim|fresh|@/i);
+  expect(recipientKey('a@example.com', secret)).not.toBe(recipientKey('a@example.com', 'another-secret')); expect(() => recipientKey('a@example.com', '')).toThrow();
+  expect((await post({ recipients: ['a@example.com'] }, { getSecret: async () => '' })).status).toBe(503);
 });
 test('every authorization failure is refused before anything is sent', async () => {
   const other = crypto.randomUUID(), foreign = issueHostAccess();
@@ -115,16 +172,30 @@ test('malformed requests are rejected', async () => {
   expect(sent).toEqual([]);
 });
 test('failures are reported per person without exposing the mail server', async () => {
-  const result = await post({ recipients: ['ok@example.com', 'typo@example.com', 'big@example.com'] }, { createTransport: stub(message => {
+  const result = await post({ recipients: ['ok@example.com', 'typo@example.com', 'big@example.com', 'later@example.com'] }, { createTransport: stub(message => {
     if (message.to.address === 'typo@example.com') throw fault('EENVELOPE', { command: 'RCPT TO', responseCode: 550 });
     if (message.to.address === 'big@example.com') throw fault('EMESSAGE');
+    if (message.to.address === 'later@example.com') throw fault('EENVELOPE', { command: 'RCPT TO', responseCode: 451 });
   }) });
-  expect(result.results.map(item => item.status)).toEqual(['sent', 'rejected', 'failed']);
-  expect(JSON.stringify([result, logged])).not.toMatch(/smtp-secret|535/); expect(logged.join()).not.toContain('@'); expect(logged).toHaveLength(2);
+  expect(result.results.map(item => item.status)).toEqual(['sent', 'rejected', 'failed', 'failed']);
+  expect(JSON.stringify([result, logged])).not.toMatch(/smtp-secret|535/); expect(logged.join()).not.toContain('@'); expect(logged).toHaveLength(3);
+});
+test('a connection dropped after the message was handed over is never resent', async () => {
+  let messages = 0;
+  const server = net.createServer(socket => { let data = false; socket.on('error', () => {}); socket.write('220 stub\r\n'); socket.on('data', chunk => {
+    const text = chunk.toString(); if (data) { if (text.endsWith('\r\n.\r\n')) { messages++; socket.destroy(); } return; }
+    if (/^DATA/i.test(text)) { data = true; socket.write('354 go\r\n'); } else socket.write('250 ok\r\n');
+  }); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const settings = smtpSettings({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(server.address().port), SMTP_FROM: 'desk@example.com' });
+    expect(await deliverMail({ transport: createMailTransport(settings), from: settings.from, email: { subject: 's', html: 'h', text: 't' }, recipients: ['a@example.com'] })).toEqual([{ email: 'a@example.com', status: 'unconfirmed' }]);
+    await new Promise(resolve => setTimeout(resolve, 400)); expect(messages).toBe(1);
+  } finally { server.close(); }
 });
 test('a broken mail server stops the batch early and a slow one cannot outlive the request', async () => {
   const people = Array.from({ length: 10 }, (_, n) => `p${n}@example.com`), email = { subject: 's', html: 'h', text: 't' };
-  const run = async (error, extra) => { let attempts = 0, closed = 0; const results = await deliverInvites({ from: 'desk@example.com', email, recipients: people, transport: { sendMail: async () => { attempts++; return error ? Promise.reject(error) : new Promise(() => {}); }, close: () => closed++ }, ...extra }); expect(closed).toBe(1); return { attempts, statuses: [...new Set(results.map(item => item.status))] }; };
+  const run = async (error, extra) => { let attempts = 0, closed = 0; const results = await deliverMail({ from: 'desk@example.com', email, recipients: people, transport: { sendMail: async () => { attempts++; return error ? Promise.reject(error) : new Promise(() => {}); }, close: () => closed++ }, ...extra }); expect(closed).toBe(1); return { attempts, statuses: [...new Set(results.map(item => item.status))] }; };
   expect(await run(fault('EAUTH'))).toEqual({ attempts: 3, statuses: ['failed'] });
   expect(await run(fault('ESOCKET', { originalCode: 'ECONNREFUSED' }))).toEqual({ attempts: 3, statuses: ['failed'] });
   expect(await run(fault('ETIMEDOUT', { timeoutType: 'SOCKET_TIMEOUT' }))).toEqual({ attempts: 3, statuses: ['unconfirmed', 'failed'] });
@@ -138,19 +209,18 @@ test('SMTP settings need a usable sender and never fall back to plain text remot
   for (const broken of [{}, { ...env, SMTP_HOST: '' }, { ...env, SMTP_PASS: '' }, { ...env, SMTP_USER: 'apikey' }, { ...env, SMTP_PORT: 'x' }, { ...env, SMTP_FROM: 'a@b.com\r\nBcc: c@d.com' }]) expect(smtpSettings(broken)).toBeNull();
 });
 test('limits count people, hold per account and per room, and reset with the window', async () => {
-  const ten = Array.from({ length: 10 }, (_, n) => `p${n}@example.com`);
-  store.reserveInvites = createMemoryInviteCounter();
-  expect((await post({ recipients: ten })).status).toBe(200); expect((await post({ recipients: ten })).status).toBe(200);
-  const refused = await post({}); expect(refused).toMatchObject({ status: 429, code: 'LIMIT' }); expect(refused.error).toContain('You have reached'); expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0); expect(sent).toHaveLength(20);
-  for (let n = 0; n < 3; n++) { user = { ...user, id: `other-${n}` }; expect((await post({ recipients: ten })).status).toBe(200); }
-  user = { ...user, id: 'last' }; expect((await post({})).error).toContain('This room has reached');
+  let batch = 0; const fresh = () => { batch++; return Array.from({ length: 10 }, (_, n) => `p${batch}-${n}@example.com`); };
+  expect((await post({ recipients: fresh() })).status).toBe(200); expect((await post({ recipients: fresh() })).status).toBe(200);
+  const refused = await post({}); expect(refused).toMatchObject({ status: 429, code: 'LIMIT' }); expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0); expect(sent).toHaveLength(20);
+  for (let n = 0; n < 3; n++) { user = { ...user, id: `other-${n}` }; expect((await post({ recipients: fresh() })).status).toBe(200); }
+  user = { ...user, id: 'last' }; expect((await post({})).status).toBe(429); expect(sent).toHaveLength(50);
   Date.now = () => createdAt + 24 * 60 * 60 * 1000; expect((await post({})).status).toBe(200);
 });
 test('the site-wide limit holds across new accounts and new rooms', async () => {
   const reserve = createMemoryInviteCounter(), site = INVITE_LIMITS.find(item => item.scope === 'site').limit;
   let accepted = 0, refused;
-  while (!(refused = await reserve(inviteWindows({ userId: `u${accepted}`, roomId: `r${accepted}` }), 10))) accepted += 10;
-  expect([accepted, refused.scope]).toEqual([site, 'site']);
+  while (!(refused = await reserve(inviteWindows({ userId: `u${accepted}`, roomId: `r${accepted}`, recipients: Array.from({ length: 10 }, (_, n) => `h${accepted}-${n}`) })))) accepted += 10;
+  expect([accepted, refused.key]).toEqual([site, 'site-day:all']);
 });
 test('PostgreSQL reserves every window in one transaction and rolls back a refusal', async () => {
   const Original = pg.Pool, log = []; let refuseAt = Infinity, released = 0;
@@ -159,17 +229,19 @@ test('PostgreSQL reserves every window in one transaction and rolls back a refus
   const database = createRoomStore('postgres://test:test@localhost/test');
   try {
     await database.ready(); expect(log[0].sql).toContain('CREATE TABLE IF NOT EXISTS knotleaf_invite_counts'); log.length = 0;
-    const windows = inviteWindows({ userId: 'u', roomId: id });
-    expect(await database.reserveInvites(windows, 3)).toBeNull();
-    expect(log.map(item => item.sql.split(' ')[0])).toEqual(['BEGIN', 'INSERT', 'INSERT', 'INSERT', 'INSERT', 'DELETE', 'COMMIT']);
+    const windows = inviteWindows({ userId: 'u', roomId: id, recipients: ['h2', 'h1', 'h2'] });
+    expect(windows.map(item => [item.key.split(':')[0], item.amount])).toEqual([['user-hour', 3], ['user-day', 3], ['room-day', 3], ['recipient-day', 1], ['recipient-day', 2], ['site-day', 3]]);
+    expect(await database.reserveInvites(windows)).toBeNull();
+    expect(log.map(item => item.sql.split(' ')[0])).toEqual(['BEGIN', ...Array(6).fill('INSERT'), 'DELETE', 'COMMIT']);
     expect(log[1].values).toEqual([windows[0].key, new Date(windows[0].start), 3, 20]); expect(JSON.stringify(log)).not.toContain('@');
-    log.length = 0; refuseAt = 3; expect(await database.reserveInvites(windows, 3)).toBe(windows[2]); expect(log.at(-1).sql).toBe('ROLLBACK'); expect(released).toBe(2);
+    log.length = 0; refuseAt = 3; expect(await database.reserveInvites(windows)).toBe(windows[2]); expect(log.at(-1).sql).toBe('ROLLBACK'); expect(released).toBe(2);
   } finally { await database.close(); pg.Pool = Original; }
 });
 test('status reveals only whether email can be used, and proxy-only sites have no host store', async () => {
   const status = async overrides => (await inviteStatus(new Request(`${base}/api/rooms/invite`), dependencies(overrides))).json();
-  expect(await status()).toEqual({ configured: true, accounts: true, supported: true, signedIn: true });
-  expect(await status({ env: {}, store: null, getUser: async () => { throw new Error('down'); } })).toEqual({ configured: false, accounts: true, supported: false, signedIn: false });
+  expect(await status()).toEqual({ configured: true, accounts: true, supported: true, signedIn: true, verified: true });
+  expect(await status({ env: {}, store: null, getUser: async () => { throw new Error('down'); } })).toEqual({ configured: false, accounts: true, supported: false, signedIn: false, verified: false });
+  user.emailVerified = false; expect(await status()).toMatchObject({ signedIn: true, verified: false });
   shareRoomStore(undefined); expect(hostRoomStore({})).toBeNull();
   shareRoomStore(store); expect(hostRoomStore({})).toBe(store); shareRoomStore(undefined);
 });
