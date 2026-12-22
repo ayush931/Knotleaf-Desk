@@ -12,4 +12,6 @@ After reservation expiry or a process restart, an unknown token falls back to a 
 
 Join requests mic/camera by default only after the user's Join action. Capture denial is recoverable without leaving. `joined` and remote `chat` events notify the UI; resumed identity does not generate another join sound. Shared CRDT room chat notifications use message IDs and self author ID rather than another signaling connection.
 
+Hosts manage everyone except themselves; co-hosts manage participants only. The server checks this for every `moderate` action. `mute` and `stop-camera` take effect at once, and the participant may turn the device back on. `ask-mic` and `ask-camera` only deliver a request naming the sender: a host message never starts capture, the participant's own accept does. A camera stopped during a reconnect gap is acknowledged by `cameraOff:true` in welcome, as `muted:true` is for the microphone. Servers that predate these actions ignore them.
+
 Physical continuity still depends on the browser/OS and network: a terminated browser or suspended device cannot transmit media. Recovery never overrides room expiry or moderation.

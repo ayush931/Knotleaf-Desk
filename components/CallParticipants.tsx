@@ -1,13 +1,14 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { AudioLines, Mic, MicOff, Shield } from "lucide-react";
+import { AudioLines, Mic, MicOff, Shield, Video, VideoOff } from "lucide-react";
 import type { CallRole, ModerationAction } from "@/lib/classroom";
 export interface CallParticipant {
   id: string;
   name: string;
   role: CallRole;
   mic: boolean;
+  camera: boolean;
   speaking: boolean;
   self?: boolean;
 }
@@ -27,6 +28,16 @@ export function CallParticipants({
   busy?: boolean;
 }) {
   const [removing, setRemoving] = useState<CallParticipant | null>(null);
+  const [asked, setAsked] = useState<{ id: string; kind: "mic" | "camera" } | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    const timer = setTimeout(() => setAsked(null), 8000);
+    return () => clearTimeout(timer);
+  }, [asked]);
+  const ask = (id: string, kind: "mic" | "camera") => {
+    onModerate(`ask-${kind}`, id);
+    setAsked({ id, kind });
+  };
   return (
     <>
       <section aria-label="Call participants" className="space-y-2">
@@ -57,7 +68,7 @@ export function CallParticipants({
               <div
                 key={person.id}
                 data-participant={person.id}
-                aria-label={`${person.name}${person.self ? ", you" : ""}, ${person.role}, microphone ${person.mic ? "on" : "off"}${person.speaking ? ", speaking" : ""}`}
+                aria-label={`${person.name}${person.self ? ", you" : ""}, ${person.role}, microphone ${person.mic ? "on" : "off"}, camera ${person.camera ? "on" : "off"}${person.speaking ? ", speaking" : ""}`}
                 className={`min-w-0 rounded-lg border p-2 text-xs ${person.speaking ? "border-neutral-400 bg-neutral-500/10" : "border-neutral-700 bg-neutral-950"}`}
               >
                 <div className="flex min-w-0 items-center gap-2">
@@ -103,6 +114,11 @@ export function CallParticipants({
                       className="h-3.5 w-3.5 shrink-0 text-neutral-500"
                     />
                   )}
+                  {person.camera ? (
+                    <Video aria-label="Camera on" className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                  ) : (
+                    <VideoOff aria-label="Camera off" className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                  )}
                 </div>
                 <div className="mt-1 flex items-center gap-1 text-[11px] text-neutral-400">
                   {person.role !== "participant" && (
@@ -118,6 +134,31 @@ export function CallParticipants({
                   )}
                 </div>
                 {manageable && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      className="rounded-md border border-neutral-700 px-2 py-1 text-neutral-300 hover:bg-neutral-800"
+                      aria-label={person.mic ? `Mute ${person.name}` : `Ask to unmute ${person.name}`}
+                      onClick={() => person.mic ? onModerate("mute", person.id) : ask(person.id, "mic")}
+                    >
+                      {person.mic ? "Mute" : "Ask to unmute"}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-md border border-neutral-700 px-2 py-1 text-neutral-300 hover:bg-neutral-800"
+                      aria-label={person.camera ? `Turn off camera for ${person.name}` : `Ask for camera from ${person.name}`}
+                      onClick={() => person.camera ? onModerate("stop-camera", person.id) : ask(person.id, "camera")}
+                    >
+                      {person.camera ? "Turn off camera" : "Ask for camera"}
+                    </button>
+                    {asked?.id === person.id && !person[asked.kind] && (
+                      <p role="status" className="basis-full text-[11px] text-neutral-400">
+                        Asked {person.name} to turn on their {asked.kind === "mic" ? "microphone" : "camera"}.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {manageable && (
                   <details className="mt-1">
                     <summary
                       className="cursor-pointer rounded py-1 text-neutral-400 hover:text-white"
@@ -126,15 +167,6 @@ export function CallParticipants({
                       Manage
                     </summary>
                     <div className="flex flex-wrap gap-1 pt-1">
-                      {person.mic && (
-                        <button
-                          type="button"
-                          className="note-tool"
-                          onClick={() => onModerate("mute", person.id)}
-                        >
-                          Mute
-                        </button>
-                      )}
                       {role === "host" && (
                         <button
                           type="button"
