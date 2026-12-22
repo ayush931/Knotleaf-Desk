@@ -1314,3 +1314,51 @@ test('focus mode compensates for the header and split pane on entry and exit', a
   expect(named('Edit text').value).toBe('Fixed');
   expect([named('Edit text').style.left, named('Edit text').style.top]).toEqual(['134px', '244px']);
 });
+
+test('list rows keep their canvas offsets across wrapping, blur and refocus', async () => {
+  const id = await renderBoard();
+  await clickNamed('Text & Bullets (T)');
+  await boardPointer('pointerdown', 100, 100);
+  await boardPointer('pointermove', 210, 350);
+  await boardPointer('pointerup', 210, 350);
+  const editor = named('Edit text');
+  const text = '1. First line wraps\n10. Second\n  - Nested\n- [ ] Check this item\n• Last';
+  await typeText(editor, text);
+  const rows = el => [...el.children].map(row => [row.textContent, parseFloat(row.style.paddingLeft), parseFloat(row.style.height)]);
+  const before = rows(editor);
+  expect(before.map(([value, left]) => [value, left])).toEqual([
+    ['1. First line ', 30], ['wraps\n', 30], ['10. Second\n', 30],
+    ['  - Nested\n', 32], ['- [ ] Check this ', 20], ['item\n', 20], ['• Last', 14],
+  ]);
+  expect(before[4][2]).toBeCloseTo(before[0][2] + 3);
+  expect(before[5][2]).toBeCloseTo(before[4][2]);
+  editor.select();
+  const copy = new browser.Event('copy', {bubbles:true, cancelable:true});
+  const clipboard = new Map();
+  Object.defineProperty(copy, 'clipboardData', {value:{setData:(key,value)=>clipboard.set(key,value)}});
+  editor.dispatchEvent(copy);
+  expect(clipboard.get('text/plain')).toBe(text);
+  editor.setSelectionRange(text.indexOf('Nested'), text.indexOf('Last'));
+  expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('Nested\n- [ ] Check this item\n• ');
+  await act(async () => editor.blur());
+  expect(getBoard(id).elements[0]).toMatchObject({x: 100, y: 100, width: 110, text});
+  await boardPointer('dblclick', 135, 110);
+  const reopened = named('Edit text');
+  expect(rows(reopened)).toEqual(before);
+  expect([reopened.style.left, reopened.style.top]).toEqual(['100px', '100px']);
+});
+
+test('an empty tenth item does not move a numbered list when discarded on blur', async () => {
+  const id = await renderBoard();
+  const editor = await startText();
+  await typeText(editor, '9. Last');
+  const left = editor.firstElementChild.style.paddingLeft;
+  expect(left).toBe('22px');
+  await act(async () => editor.dispatchEvent(new browser.KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})));
+  expect(editor.value).toBe('9. Last\n10. ');
+  expect(editor.firstElementChild.style.paddingLeft).toBe(left);
+  await act(async () => editor.blur());
+  expect(getBoard(id).elements[0]).toMatchObject({text:'9. Last', x:100, y:100});
+  await boardPointer('dblclick', 125, 110);
+  expect(named('Edit text').firstElementChild.style.paddingLeft).toBe(left);
+});

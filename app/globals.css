@@ -90,6 +90,15 @@ button:not(:disabled), select { cursor: pointer; }
 button:disabled { cursor: default; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 
+.canvas-text-editor [data-list-marker] { position: relative; }
+.canvas-text-editor [data-list-marker] > span { color: transparent; font-size: 0.3em; }
+.canvas-text-editor [data-list-marker]::before {
+  content: attr(data-list-marker);
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
 .canvas-text-editor { --editor-placeholder: #a1a1a1; }
 .canvas-text-editor[data-surface="sticky"] { --editor-placeholder: #475569; }
 .canvas-text-editor::placeholder {

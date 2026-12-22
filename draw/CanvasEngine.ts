@@ -53,7 +53,7 @@ import {
   getSelectionPadding,
   SELECTION_PADDING,
   measureTextBlock,
-  layoutDocument,
+  layoutDocument, LIST_INDENT,
   normalizeRect,
   unionBounds,
   setFont,
@@ -1260,7 +1260,7 @@ export class CanvasEngine {
         const width = this.ctx.measureText(line).width;
         const isList = docLine.listTextOffset !== undefined;
         const align = isList || docLine.type === "quote" ? "left" : state.align || "left";
-        const left = originX + (isList ? docLine.indentLevel * 18 + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * 18);
+        const left = originX + (isList ? docLine.indentLevel * LIST_INDENT + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * LIST_INDENT);
         const x = click.x - left;
         let column = 0;
         const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);

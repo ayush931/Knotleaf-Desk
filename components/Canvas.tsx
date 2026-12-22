@@ -33,7 +33,7 @@ import { useCanvasFocus } from "@/lib/useCanvasFocus";
 import { Classroom } from "./Classroom";
 import { CollaborationPanel } from "./CollaborationPanel";
 import { CanvasEngine } from "@/draw/CanvasEngine";
-import { loadCanvasFonts, setFont, measureTextBlock, layoutDocument, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
+import { loadCanvasFonts, setFont, layoutDocument, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
 import { fontCssStack } from "@/draw/fonts";
 import { isColorTool, colorToolForElement, rememberToolColors, type ColorTool } from "@/draw/toolColors";
 import type { CodeViewState } from "@/draw/codeLayout";
@@ -955,6 +955,20 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       return [key, values.length ? values.every(value => value === values[0]) ? values[0] : "mixed" : !!currentStyle[key]];
     })) as FormattingState;
   const textOptionsVisible = selectedTool === "text" || isInlineTextual || selectedElements.length > 0 && selectedElements.every(el=>el.type === "text" || el.type === "sticky");
+  // Reuse one measurement context until a loaded font changes the metrics.
+  const [textMetrics, setTextMetrics] = useState<CanvasRenderingContext2D | null>(null);
+  useLayoutEffect(() => {
+    const refresh = () => setTextMetrics(document.createElement("canvas").getContext("2d"));
+    refresh();
+    document.fonts?.addEventListener("loadingdone", refresh);
+    return () => document.fonts?.removeEventListener("loadingdone", refresh);
+  }, []);
+  const inlineLayout = useMemo(() => {
+    if (!inlineText || !isInlineTextual) return;
+    return layoutDocument(textMetrics, inlineText.text, inlineText.fontSize, inlineText.fontFamily, {
+      ...inlineText, literal: inlineText.kind === "sticky", textBox: !!inlineText.boxWidth, width: inlineText.boxWidth,
+    });
+  }, [inlineText, isInlineTextual, textMetrics]);
   const inlineScreenX = inlineText ? (inlineText.canvasX + (inlineText.kind === "sticky" || inlineText.kind === "frame-title" ? 12 : 0)) * viewport.zoom + viewport.pan.x : 0;
   const inlineScreenY = inlineText ? (inlineText.canvasY + (inlineText.kind === "sticky" ? 12 : inlineText.kind === "frame-title" ? -11 : 0)) * viewport.zoom + viewport.pan.y : 0;
   const inlinePlaceholder = inlineText?.kind === "sticky" ? "Write a sticky note…" : selectedElement?.type === "text" && selectedElement.isDocCard ? "Write your document notes…" : inlineText?.kind === "frame-title" ? "Name this frame…" : inlineText?.kind === "label" ? "Add a label…" : "";
@@ -966,9 +980,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       if (!context) return;
       context.save();
       const sticky = inlineText.kind === "sticky";
-      const boxHeight = inlineText.boxWidth ? layoutDocument(context, inlineText.text, inlineText.fontSize, inlineText.fontFamily, {
-        ...inlineText, literal: sticky, textBox: true, width: inlineText.boxWidth,
-      }).totalHeight : 0;
+      const boxHeight = inlineText.boxWidth ? inlineLayout?.totalHeight ?? 0 : 0;
       engineRef.current?.setEditingCardHeight(sticky ? boxHeight + 28 : boxHeight);
       if (inlineText.kind === "label" && selectedElement?.type === "arrow") {
         const layout = arrowLabelLayout(inlineText.text || inlinePlaceholder, {x:inlineText.canvasX,y:inlineText.canvasY}, context);
@@ -982,7 +994,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       setFont(context, inlineText.fontSize, inlineText.fontFamily, inlineText.bold ? 700 : 500, inlineText.italic);
       const freeText = !inlineText.boxWidth && (inlineText.kind === "new-text" || inlineText.kind === "text" && selectedElement?.type === "text" && !selectedElement.isDocCard && !selectedElement.isCodeCard);
       const unchangedText = selectedElement?.type === "text" && inlineText.textRanges === selectedElement.textRanges && inlineText.text === selectedElement.text && inlineText.fontSize === selectedElement.fontSize && inlineText.fontFamily === selectedElement.fontFamily && inlineText.align === (selectedElement.textAlign || "left") && !!inlineText.bold === !!selectedElement.bold && !!inlineText.italic === !!selectedElement.italic;
-      const contentWidth = freeText ? (unchangedText ? selectedElement.width : measureTextBlock(context, inlineText.text, inlineText.fontSize, inlineText.fontFamily, inlineText).width) * zoom : undefined;
+      const contentWidth = freeText && inlineLayout ? (unchangedText ? selectedElement.width : Math.ceil(Math.max(1, ...inlineLayout.lines.map(line => line.width)))) * zoom : undefined;
       const layout = inlineEditorLayout({ ...inlineText, screenX: inlineScreenX, screenY: inlineScreenY, preservePosition: true, contentWidth, placeholder: inlinePlaceholder, measure: text => context.measureText(text).width, zoom,
         preferredWidth: inlineText.boxWidth ? inlineText.boxWidth * zoom : undefined,
         viewportWidth: containerRef.current?.clientWidth || 900, viewportHeight: containerRef.current?.clientHeight || 600 });
@@ -1001,9 +1013,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       editor.scrollLeft = 0; editor.scrollTop = 0;
     };
     resizeEditor();
-    document.fonts?.addEventListener("loadingdone", resizeEditor);
-    return () => document.fonts?.removeEventListener("loadingdone", resizeEditor);
-  }, [inlineText, inlinePlaceholder, selectedElement, zoom, splitBounds.width, splitBounds.height, notesWidth, notesHeight, viewMode, viewport, lightCanvas, inlineScreenX, inlineScreenY]);
+  }, [inlineLayout, inlineText, inlinePlaceholder, selectedElement, zoom, splitBounds.width, splitBounds.height, notesWidth, notesHeight, viewMode, viewport, lightCanvas, inlineScreenX, inlineScreenY]);
 
   const inlineTextAlign = inlineText?.align ?? "left";
   const createSharedRoom = (openClassroom = false): Promise<void> => {
@@ -1293,7 +1303,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
                   <button type="button" aria-label="Finish document editing" title="Finish · Ctrl/Cmd+Enter" className="note-tool text-neutral-400" onClick={commitInline}><Check className="h-4 w-4"/></button>
                 </div>}
 
-                <RangeTextEditor onBeforeEdit={(start,end,changes)=>{inlineEditSelection.current??={start,end};inlineEditChanges.current=changes;}} onHistory={changeInlineHistory} light={lightCanvas} textRanges={inlineText.textRanges} fontScale={zoom} onSelect={event=>setTextSelection({start:event.currentTarget.selectionStart,end:event.currentTarget.selectionEnd})}
+                <RangeTextEditor listLayout={inlineLayout?.lines.some(line => line.listTextOffset !== undefined) ? inlineLayout : undefined} onBeforeEdit={(start,end,changes)=>{inlineEditSelection.current??={start,end};inlineEditChanges.current=changes;}} onHistory={changeInlineHistory} light={lightCanvas} textRanges={inlineText.textRanges} fontScale={zoom} onSelect={event=>setTextSelection({start:event.currentTarget.selectionStart,end:event.currentTarget.selectionEnd})}
                   className="canvas-text-editor resize-none select-text"
                   data-surface={inlineText.kind === "sticky" ? "sticky" : "canvas"}
                   ref={inlineTextareaRef}
