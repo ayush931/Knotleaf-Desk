@@ -75,7 +75,7 @@ class SvgContext {
   stroke() { const p = this.paint; this.output.push(`<path d="${this.path}" fill="none" stroke="${esc(p.strokeStyle)}" stroke-width="${p.lineWidth}" stroke-linecap="${p.lineCap}" stroke-linejoin="${p.lineJoin}" stroke-dasharray="${p.dash.join(" ")}" stroke-dashoffset="${p.lineDashOffset}" ${this.attributes()}/>`); }
   fillRect(x: number, y: number, w: number, h: number) { this.output.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${esc(this.paint.fillStyle)}" ${this.attributes()}/>`); }
   strokeRect(x: number, y: number, w: number, h: number) { const path = this.path; this.beginPath(); this.rect(x, y, w, h); this.stroke(); this.path = path; }
-  measureText(text: string) { this.metrics.font = this.paint.font; this.metrics.fontKerning = this.paint.fontKerning; return this.metrics.measureText(text); }
+  measureText(text: string) { this.metrics.font = this.paint.font; this.metrics.fontKerning = this.paint.fontKerning; this.metrics.textAlign = this.paint.textAlign as CanvasTextAlign; this.metrics.textBaseline = this.paint.textBaseline as CanvasTextBaseline; return this.metrics.measureText(text); }
   fillText(text: string, x: number, y: number) {
     const p = this.paint;
     const anchor = p.textAlign === "center" ? "middle" : p.textAlign === "right" ? "end" : "start";

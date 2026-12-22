@@ -7,7 +7,7 @@ import { TEMPLATES } from '../draw/templatesData.ts';
 import { isValidElement } from '../lib/elementValidation.mjs';
 import { unionBounds } from '../draw/renderer.ts';
 import { setFont } from '../draw/renderer.ts';
-import { getBendHandle, computeArrowPath, computeLinePath, drawElement, layoutDocument, drawSelection, drawElementAnchors, getSelectionPadding, getElementAnchors, getConnectorHandles, getElementBounds, getResizeHandles, hasSideResizeHandles, textContentBounds, measureTextBlock } from '../draw/renderer.ts';
+import { getBendHandle, computeArrowPath, computeLinePath, drawElement, layoutDocument, drawSelection, drawElementAnchors, getSelectionPadding, getElementAnchors, getConnectorHandles, getElementBounds, getResizeHandles, hasSideResizeHandles, textContentBounds, measureTextBlock, getCheckboxAtPoint } from '../draw/renderer.ts';
 const savedGlobals = new Map();
 beforeAll(() => {
   for (const [key, value] of Object.entries({
@@ -756,6 +756,57 @@ test('document title cannot overlap the first line and list text resets inherite
  const calls=[];const ctx=new Proxy({textAlign:'center',measureText:t=>({width:t.length*7}),fillText(text,x,y){calls.push({text,x,y,align:this.textAlign});}}, {get:(o,k)=>k in o?o[k]:()=>{}});
  const doc={...base,id:'doc',type:'text',isDocCard:true,title:'Document Note',fill:'#18181B',x:100,y:100,width:240,height:100,fontSize:15,fontFamily:'sans',textAlign:'center',text:'Heading\n- list\n> quote'};
  drawElement(ctx,doc,{theme:'dark'});expect(calls.some(c=>c.text==='DOCUMENT NOTE')).toBe(false);expect(calls.find(c=>c.text==='list').align).toBe('left');expect(calls.find(c=>c.text==='quote').align).toBe('left');
+});
+
+test('canvas numbers share their text baseline and wrapped list lines keep their indent', () => {
+  const painted = [];
+  const state = [];
+  const ctx = new Proxy({
+    fillText(text, x, y) {
+      painted.push({ text, x, y, baseline: this.textBaseline, color: this.fillStyle });
+    },
+    save() { state.push({ font: this.font, textAlign: this.textAlign, textBaseline: this.textBaseline, fillStyle: this.fillStyle }); },
+    restore() { Object.assign(this, state.pop()); },
+    measureText(text) {
+      const size = Number(/(\d+)px/.exec(this.font)?.[1]) || 16;
+      return { width: text.length * size / 2, fontBoundingBoxAscent: size * 0.75, fontBoundingBoxDescent: size * 0.25 };
+    },
+  }, { get: (obj, key) => key in obj ? obj[key] : () => {} });
+  const list = {
+    ...base, id: 'numbered-list', type: 'text', textBox: true, textAlign: 'right',
+    x: 100, y: 100, width: 105, height: 190, stroke: '#222222',
+    text: '9. First line wraps\n100. Big\n  1. Nested\n- [ ] Done',
+    fontSize: 18, fontFamily: 'sans',
+  };
+  const layout = layoutDocument(ctx, list.text, list.fontSize, list.fontFamily, list);
+  drawElement(ctx, list, { theme: 'light' });
+  const first = painted.find(row => row.text === 'First');
+  const continuation = painted.find(row => row.text === 'wraps');
+  const marker = painted.find(row => row.text === '9.');
+  const wideMarker = painted.find(row => row.text === '100.');
+  expect(marker).toMatchObject({ y: first.y, baseline: 'alphabetic', color: first.color });
+  expect(continuation.x).toBe(first.x);
+  expect(wideMarker.x).toBe(marker.x);
+  expect(wideMarker.x - 34).toBeGreaterThanOrEqual(list.x);
+  expect(painted.find(row => row.text === '1.').x).toBe(list.x + 18 + 17);
+
+  const checkbox = layout.lines.find(line => line.type === 'todo-unchecked');
+  const point = { x: list.x + 7, y: list.y + checkbox.yOffset + checkbox.lineHeight / 2 };
+  expect(getCheckboxAtPoint(list, point, ctx)).toMatchObject({ lineIndex: 3, newChecked: true });
+
+  painted.length = 0;
+  drawElement(ctx, { ...list, text: '1. X', textRanges: [{ start: 3, end: 4, style: { fontSize: 30 } }] }, { theme: 'light' });
+  expect(painted.find(row => row.text === '1.').y).toBeCloseTo(painted.find(row => row.text === 'X').y);
+
+  // Exact sourceOffset even when content repeats characters from the prefix, tab indentation, empty list items, and wrapped quotes/checked todos.
+  const edgeLayout = layoutDocument(ctx, '- [x] x\n- -\n\t+ tab item\n- \n> long quote wraps cleanly', 16, 'sans', { textBox: true, width: 110 });
+  expect(edgeLayout.lines[0]).toMatchObject({ type: 'todo-checked', content: 'x', sourceOffset: 6 });
+  expect(edgeLayout.lines[1]).toMatchObject({ type: 'bullet-disc', content: '-', sourceOffset: 10 });
+  expect(edgeLayout.lines[2]).toMatchObject({ type: 'bullet-disc', indentLevel: 1 });
+  expect(edgeLayout.lines.some(line => line.type === 'bullet-disc' && line.content === '')).toBe(true);
+  const quoteLines = edgeLayout.lines.filter(line => line.raw.startsWith('> '));
+  expect(quoteLines.length).toBeGreaterThan(1);
+  expect(quoteLines.every(line => line.type === 'quote')).toBe(true);
 });
 
 

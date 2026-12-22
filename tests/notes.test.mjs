@@ -18,6 +18,14 @@ test('indent and outdent preserve selected content and list continuation resets 
  expect(continueNoteList('9. done',7,7).value).toBe('9. done\n10. ');
  expect(continueNoteList('- ',2,2)).toEqual({value:'',start:0,end:0});
  expect(continueNoteList('paragraph',9,9)).toBe(null);
+ expect(formatNotes('one\ntwo\nthree',0,13,'ordered').value).toBe('1. one\n2. two\n3. three');
+ expect(formatNotes('1. one\n2. two',0,13,'ordered').value).toBe('one\ntwo');
+ expect(continueNoteList('1. one\n2. two',6,6).value).toBe('1. one\n2. \n3. two');
+ expect(continueNoteList('1. one\n  1. sub\n  2. ',21,21).value).toBe('1. one\n  1. sub\n2. ');
+ expect(continueNoteList('1. hello world',8,8).value).toBe('1. hello\n2. world');
+ const indentedList=indentNotes('1. one\n2. two\n3. three',10,10);
+ expect(indentedList.value).toBe('1. one\n  1. two\n2. three');
+ expect(indentNotes(indentedList.value,indentedList.start,indentedList.end,true).value).toBe('1. one\n2. two\n3. three');
 });
 test('outline excludes fenced code and retains correct source offsets',()=>{
  const text='# Intro\n```python\n# a comment\n```\n## Next';

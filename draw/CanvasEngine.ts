@@ -1840,9 +1840,9 @@ export class CanvasEngine {
       const hit = this.hitTest(pt);
       if (hit) {
         if (hit.type === "text") {
-          const cb = getCheckboxAtPoint(hit, pt);
+          const cb = getCheckboxAtPoint(hit, pt, this.ctx);
           if (cb && !e.altKey) {
-            this.elements = this.elements.map((el) => (el.id === hit.id ? { ...el, text: cb.newText } : el));
+            this.elements = this.elements.map((el) => (el.id === hit.id && el.type === "text" ? { ...el, text: cb.newText, textRanges: editRanges(el.text, cb.newText, el.textRanges) } : el));
             this.selectedIds = new Set([hit.id]);
             this.commit();
             return;
