@@ -2108,3 +2108,53 @@ test('code creation respects every chosen font without forcing monospace',()=>{
   expect(engine.getElements()[0].fontFamily).toBe(font.id);engine.destroy();
  }
 });
+
+test('text, documents and stickies measure the same alphabetic baseline as the editor', () => {
+  for (const kind of ['text', 'document', 'sticky']) {
+    const el = {...base, id: kind, type: kind === 'sticky' ? 'sticky' : 'text', isDocCard: kind === 'document',
+      x: 100, y: 100, width: 200, height: 120, fontFamily: 'sans', fontSize: 20, text: 'First\nSecond'};
+    const {engine} = setup([el]);
+    const painted = [];
+    engine.ctx.measureText = function (text) {
+      const top = this.textBaseline === 'top';
+      return {width: text.length * 8, fontBoundingBoxAscent: top ? 0 : 15, fontBoundingBoxDescent: top ? 20 : 5};
+    };
+    engine.ctx.fillText = (text, x, y) => painted.push([text, x, y]);
+    drawElement(engine.ctx, el, {theme: 'dark'});
+    const origin = kind === 'sticky' ? 112 : 100;
+    expect(painted).toEqual([['First', origin, origin + 18.5], ['Second', origin, origin + 45.5]]);
+    engine.destroy();
+  }
+});
+
+test('soft wraps preserve source offsets, word boundaries and per-row font sizes', () => {
+  const ctx = {measureText: value => ({width: value.length * 8})};
+  const text = 'one  two abcdefghijkl';
+  for (const literal of [true, false]) {
+    const options = {literal, textBox: true, width: 48};
+    const plain = layoutDocument(ctx, text, 16, 'sans', options);
+    const rich = layoutDocument(ctx, text, 16, 'sans', {...options, textRanges: [{start: 5, end: 8, style: {fontSize: 24}}]});
+    for (const {lines} of [plain, rich]) {
+      expect(lines.map(line => line.content)).toEqual(['one', 'two', 'abcdef', 'ghijkl']);
+      expect(lines.map(line => line.sourceOffset)).toEqual([0, 5, 9, 15]);
+    }
+    expect(rich.lines.map(line => line.lineHeight)).toEqual([16, 24, 16, 16].map(size => size * 1.35));
+  }
+});
+
+test('minimum sizes keep the opposite corner fixed when shrinking text boxes and cards', () => {
+  for (const kind of ['text', 'document', 'sticky']) {
+    const card = {...base, id: kind, type: kind === 'sticky' ? 'sticky' : 'text', isDocCard: kind === 'document',
+      textBox: kind === 'text', x: 100, y: 100, width: 200, height: 160, fontFamily: 'sans', fontSize: 16, text: 'one two three'};
+    const {engine, drag} = setup([card]);
+    engine.selectedIds = new Set([card.id]);
+    const bounds = getElementBounds(card);
+    const handle = getResizeHandles(bounds, 1, false, getSelectionPadding(card, 1)).find(h => h.handle === 'nw');
+    drag(handle.x, handle.y, handle.x + 195, handle.y + 155);
+    const resized = getElementBounds(engine.getElements()[0]);
+    expect(resized.minX).toBeGreaterThan(bounds.minX);
+    expect(resized.maxX).toBeCloseTo(bounds.maxX);
+    expect(resized.maxY).toBeCloseTo(bounds.maxY);
+    engine.destroy();
+  }
+});

@@ -1297,3 +1297,20 @@ test('first launch opens a light Whiteboard that shares the exact chrome structu
   expect(canvas.dataset.background).not.toBe('#fbfcfd');
   expect(structure()).toEqual(whiteboard);
 });
+
+test('focus mode compensates for the header and split pane on entry and exit', async () => {
+  const id = await renderBoard('split');
+  const canvas = named('Drawing canvas');
+  canvas.getBoundingClientRect = canvas.parentElement.getBoundingClientRect = () =>
+    named('Show controls') ? new browser.DOMRect(0, 0, 1200, 800) : new browser.DOMRect(366, 56, 834, 744);
+  await clickNamed('Focus canvas');
+  await boardPointer('dblclick', 500, 300);
+  const editor = named('Edit text');
+  await typeText(editor, 'Fixed');
+  await act(async () => editor.blur());
+  expect(getBoard(id).elements[0]).toMatchObject({x: 134, y: 244});
+  await clickNamed('Show controls');
+  await boardPointer('dblclick', 502, 302);
+  expect(named('Edit text').value).toBe('Fixed');
+  expect([named('Edit text').style.left, named('Edit text').style.top]).toEqual(['134px', '244px']);
+});

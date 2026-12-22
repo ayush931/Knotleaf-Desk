@@ -33,7 +33,7 @@ import { useCanvasFocus } from "@/lib/useCanvasFocus";
 import { Classroom } from "./Classroom";
 import { CollaborationPanel } from "./CollaborationPanel";
 import { CanvasEngine } from "@/draw/CanvasEngine";
-import { loadCanvasFonts, setFont, measureTextBlock, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
+import { loadCanvasFonts, setFont, measureTextBlock, layoutDocument, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
 import { fontCssStack } from "@/draw/fonts";
 import { isColorTool, colorToolForElement, rememberToolColors, type ColorTool } from "@/draw/toolColors";
 import type { CodeViewState } from "@/draw/codeLayout";
@@ -180,7 +180,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
   const [eraserMode, setEraserMode] = useState<EraserMode>(preferences.eraserMode);
   const [toolbarHeight, setToolbarHeight] = useState(44);
   const [selectedElements, setSelectedElements] = useState<CanvasElement[]>([]);
-  const [zoom, setZoom] = useState(1);
+  const zoom = viewport.zoom;
   const [theme, setTheme] = useState<Theme>(preferences.theme);
   const themeRef = useRef<Theme>(preferences.theme);
   const [workspaceThemes,setWorkspaceThemes]=useState(preferences.workspaceThemes);
@@ -424,7 +424,6 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       setInlineText(null); engine.finishCode(); setCodeId(null);
     };
     engine.onStartInlineText = state => { setTextSelection({start:state.caret ?? 0,end:state.caret ?? state.text.length}); inlineHistory.current={past:[],future:[]}; inlineEditSelection.current=null; inlineTextStateRef.current = state; setInlineText(state); };
-    engine.onZoomChange = (z) => setZoom(z);
     engine.onToolChange = (t) => {
       if (isColorTool(t)) {
         colorToolRef.current = t;
@@ -961,11 +960,16 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
   const inlinePlaceholder = inlineText?.kind === "sticky" ? "Write a sticky note…" : selectedElement?.type === "text" && selectedElement.isDocCard ? "Write your document notes…" : inlineText?.kind === "frame-title" ? "Name this frame…" : inlineText?.kind === "label" ? "Add a label…" : "";
   useLayoutEffect(() => {
     const editor = inlineTextareaRef.current;
-    if (!editor || !inlineText) return;
+    if (!editor || !inlineText) { engineRef.current?.setEditingCardHeight(0); return; }
     const resizeEditor = () => {
       const context = canvasRef.current?.getContext("2d");
       if (!context) return;
       context.save();
+      const sticky = inlineText.kind === "sticky";
+      const boxHeight = inlineText.boxWidth ? layoutDocument(context, inlineText.text, inlineText.fontSize, inlineText.fontFamily, {
+        ...inlineText, literal: sticky, textBox: true, width: inlineText.boxWidth,
+      }).totalHeight : 0;
+      engineRef.current?.setEditingCardHeight(sticky ? boxHeight + 28 : boxHeight);
       if (inlineText.kind === "label" && selectedElement?.type === "arrow") {
         const layout = arrowLabelLayout(inlineText.text || inlinePlaceholder, {x:inlineText.canvasX,y:inlineText.canvasY}, context);
         Object.assign(editor.style, {
@@ -977,17 +981,18 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       }
       setFont(context, inlineText.fontSize, inlineText.fontFamily, inlineText.bold ? 700 : 500, inlineText.italic);
       const freeText = !inlineText.boxWidth && (inlineText.kind === "new-text" || inlineText.kind === "text" && selectedElement?.type === "text" && !selectedElement.isDocCard && !selectedElement.isCodeCard);
-      const unchangedText = selectedElement?.type === "text" && inlineText.text === selectedElement.text && inlineText.fontSize === selectedElement.fontSize && inlineText.fontFamily === selectedElement.fontFamily && inlineText.align === (selectedElement.textAlign || "left") && !!inlineText.bold === !!selectedElement.bold && !!inlineText.italic === !!selectedElement.italic;
+      const unchangedText = selectedElement?.type === "text" && inlineText.textRanges === selectedElement.textRanges && inlineText.text === selectedElement.text && inlineText.fontSize === selectedElement.fontSize && inlineText.fontFamily === selectedElement.fontFamily && inlineText.align === (selectedElement.textAlign || "left") && !!inlineText.bold === !!selectedElement.bold && !!inlineText.italic === !!selectedElement.italic;
       const contentWidth = freeText ? (unchangedText ? selectedElement.width : measureTextBlock(context, inlineText.text, inlineText.fontSize, inlineText.fontFamily, inlineText).width) * zoom : undefined;
       const layout = inlineEditorLayout({ ...inlineText, screenX: inlineScreenX, screenY: inlineScreenY, preservePosition: true, contentWidth, placeholder: inlinePlaceholder, measure: text => context.measureText(text).width, zoom,
-        preferredWidth: inlineText.boxWidth ? inlineText.boxWidth*zoom : inlineText.kind === "sticky" || selectedElement?.type === "text" && selectedElement.isDocCard ? inlineText.screenWidth : undefined,
+        preferredWidth: inlineText.boxWidth ? inlineText.boxWidth * zoom : undefined,
         viewportWidth: containerRef.current?.clientWidth || 900, viewportHeight: containerRef.current?.clientHeight || 600 });
       context.restore();
       editor.style.width = `${layout.width}px`;
       editor.style.left = `${layout.left}px`; editor.style.top = `${layout.top}px`;
-      editor.style.minHeight = `${layout.minHeight}px`;
+      const minimum = inlineText.boxWidth ? Math.max(inlineText.boxHeight || 0, boxHeight) * zoom : layout.minHeight;
+      editor.style.minHeight = `${minimum}px`;
       editor.style.height = "auto";
-      editor.style.height = `${Math.min(layout.maxHeight, Math.max(layout.minHeight, editor.scrollHeight, inlineText.screenHeight || 0))}px`;
+      editor.style.height = `${Math.min(layout.maxHeight, Math.max(minimum, editor.scrollHeight))}px`;
       // Preserve alignment width while allowing italic/marker glyph overhangs.
       // Both axes must be visible: hidden on either axis creates a scroll clip.
       editor.style.overflowX = "visible";
@@ -1033,7 +1038,9 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
     if (!saved) throw new Error("Your work could not be saved. Retry saving or download a backup before refreshing.");
   };
 
+  const focusOrigin = useRef<DOMRect | undefined>(undefined);
   const prepareFocusChange = useCallback(() => {
+    focusOrigin.current = containerRef.current?.getBoundingClientRect();
     setAppearanceOpen(false);
     commitInline(); engineRef.current?.finishCode(); setCodeId(null);
     const engine = engineRef.current; if (engine) engine.setTool(engine.getTool());
@@ -1072,6 +1079,13 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
   }, [inlineText, revealCanvasEditor, textSelection, viewport.zoom]);
   const previousFocusMode = useRef(false);
   useLayoutEffect(() => {
+    const before = focusOrigin.current;
+    const after = containerRef.current?.getBoundingClientRect();
+    focusOrigin.current = undefined;
+    if (before?.width && after?.width && focusMode !== previousFocusMode.current) {
+      // Compensate for the header and split pane without touching board coordinates.
+      engineRef.current?.panByScreen(before.left - after.left, before.top - after.top);
+    }
     if (focusMode || previousFocusMode.current) {
       document.querySelector<HTMLButtonElement>(focusMode ? '[aria-label="Show controls"]' : '[aria-label="Focus canvas"]')?.focus({ preventScroll: true });
     }
@@ -1340,7 +1354,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
                     border: "none",
                     borderRadius: 0,
                     padding: 0,
-                    outline: inlineText.boxWidth ? `1px solid ${uiAccent(lightCanvas)}` : "none",
+                    outline: inlineText.boxWidth && inlineText.kind !== "sticky" && !(selectedElement?.type === "text" && selectedElement.isDocCard) ? `1px solid ${uiAccent(lightCanvas)}` : "none",
                     outlineOffset: "3px",
                     resize: "none",
                     overflowX: "visible",

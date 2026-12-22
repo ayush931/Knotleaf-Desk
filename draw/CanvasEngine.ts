@@ -327,6 +327,14 @@ export class CanvasEngine {
   private gridType: GridType = "dot";
   private snapToGrid = false;
   private editingId: string | null = null;
+  private editingCardHeight = 0;
+
+  /** Grow the painted background with the draft without persisting intermediate edits. */
+  public setEditingCardHeight(height: number) {
+    if (height === this.editingCardHeight) return;
+    this.editingCardHeight = height;
+    this.requestRender();
+  }
 
   // Viewport
   private zoom = 1;
@@ -722,8 +730,10 @@ export class CanvasEngine {
 
   private fitSticky(el: StickyElement): StickyElement {
     const width = Math.max(100, el.width);
-    setFont(this.ctx, el.fontSize || 15, el.fontFamily || "sans", el.bold ? 700 : 500, el.italic);
-    const height = el.textRanges?.length ? Math.max(el.height,layoutDocument(this.ctx,el.text,el.fontSize,el.fontFamily||"sans",{...el,textBox:true,width:width-24}).totalHeight+28) : Math.max(80, el.height, wrapText(this.ctx, el.text, width - 24).length * (el.fontSize || 15) * 1.35 + 28);
+    const layout = layoutDocument(this.ctx, el.text, el.fontSize, el.fontFamily || "sans", {
+      ...el, textBox: true, literal: true, width: width - 24,
+    });
+    const height = Math.max(80, el.height, layout.totalHeight + 28);
     return { ...el, width, height };
   }
 
@@ -1188,6 +1198,7 @@ export class CanvasEngine {
         state = {
           kind: "sticky", elementId: el.id, canvasX: el.x, canvasY: el.y,
           screenX: p.x, screenY: p.y,
+          boxWidth: el.width - 24, boxHeight: el.height - 24,
           screenWidth: (el.width - 24) * this.zoom,
           screenHeight: (el.height - 24) * this.zoom,
           bold: el.bold, italic: el.italic, underline: el.underline, strikethrough: el.strikethrough,
@@ -1238,39 +1249,18 @@ export class CanvasEngine {
     if (click && state && (el.type === "text" || el.type === "sticky")) {
       const originX = el.x + (el.type === "sticky" ? 12 : 0), originY = el.y + (el.type === "sticky" ? 12 : 0);
       const available = el.width - (el.type === "sticky" ? 24 : 0);
-      if (el.type === "text") {
-        const layout = layoutDocument(this.ctx, el.text, el.fontSize, el.fontFamily, el);
-        const relY = click.y - originY;
-        const row = Math.max(0, Math.min(layout.lines.length - 1, layout.lines.findIndex((l, idx) => relY < l.yOffset + l.lineHeight || idx === layout.lines.length - 1)));
-        const docLine = layout.lines[row];
-        if (docLine) {
-          setFont(this.ctx, docLine.fontSize, el.fontFamily, docLine.fontWeight, docLine.isItalic);
-          const line = docLine.content;
-          const width = this.ctx.measureText(line).width;
-          const isList = docLine.listTextOffset !== undefined;
-          const align = isList || docLine.type === "quote" ? "left" : state.align || "left";
-          const left = originX + (isList ? docLine.indentLevel * 18 + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * 18);
-          const x = click.x - left;
-          let column = 0;
-          const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);
-          for (const segment of segments) {
-            const before = this.ctx.measureText(line.slice(0, segment.start)).width, after = this.ctx.measureText(line.slice(0, segment.end)).width;
-            if (x < (before + after) / 2) break;
-            column = segment.end;
-          }
-          state.caret = Math.min(state.text.length, (docLine.sourceOffset ?? 0) + column);
-        }
-      } else {
-        setFont(this.ctx, state.fontSize, state.fontFamily, state.bold ? 700 : 500, state.italic);
-        const lines = wrapText(this.ctx, state.text, available);
-        let consumed = 0;
-        const offsets = lines.map(line => {
-          if (!line && state!.text[consumed] === "\n") consumed++;
-          const offset = Math.max(consumed, state!.text.indexOf(line, consumed)); consumed = offset + line.length; return offset;
-        });
-        const row = Math.max(0, Math.min(lines.length - 1, Math.floor((click.y - originY) / (state.fontSize * 1.35))));
-        const line = lines[row], width = this.ctx.measureText(line).width;
-        const left = originX + (state.align === "center" ? (available - width) / 2 : state.align === "right" ? available - width : 0);
+      const layout = layoutDocument(this.ctx, el.text, state.fontSize, state.fontFamily,
+        el.type === "sticky" ? {...el, textBox: true, literal: true, width: available} : el);
+      const relY = click.y - originY;
+      const row = Math.max(0, Math.min(layout.lines.length - 1, layout.lines.findIndex((l, idx) => relY < l.yOffset + l.lineHeight || idx === layout.lines.length - 1)));
+      const docLine = layout.lines[row];
+      if (docLine) {
+        setFont(this.ctx, docLine.fontSize, state.fontFamily, docLine.fontWeight, docLine.isItalic);
+        const line = docLine.content;
+        const width = this.ctx.measureText(line).width;
+        const isList = docLine.listTextOffset !== undefined;
+        const align = isList || docLine.type === "quote" ? "left" : state.align || "left";
+        const left = originX + (isList ? docLine.indentLevel * 18 + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * 18);
         const x = click.x - left;
         let column = 0;
         const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);
@@ -1279,7 +1269,7 @@ export class CanvasEngine {
           if (x < (before + after) / 2) break;
           column = segment.end;
         }
-        state.caret = offsets[row] + column;
+        state.caret = Math.min(state.text.length, (docLine.sourceOffset ?? 0) + column);
       }
     }
     this.editingId = el.id;
@@ -1354,8 +1344,13 @@ export class CanvasEngine {
       if (el.id === this.editingId) {
         // Text and sticky content is being typed into the overlay, so skip it.
         // Shapes keep their outline and only lose the label being edited.
-        if (el.type === "text") { if(el.isDocCard&&!el.isCodeCard)drawElement(ctx,{...el,text:"",title:undefined},{theme:this.theme,lightCanvas:lightUi,scene:this.elements});continue; }
-        if (el.type === "sticky") { drawElement(ctx, { ...el, text: "" }, { theme: this.theme, lightCanvas: lightUi, scene: this.elements }); continue; }
+        if (el.type === "text" || el.type === "sticky") {
+          if (el.type === "sticky" || (!el.isCodeCard && (el.isDocCard || el.fill && el.fill !== "transparent"))) {
+            const height = Math.max(el.height, this.editingCardHeight);
+            drawElement(ctx, { ...el, text: "", height }, { theme: this.theme, lightCanvas: lightUi, scene: this.elements });
+          }
+          continue;
+        }
         drawElement(ctx, { ...el, label: undefined, ...(el.type === "frame" ? { title: "" } : {}) } as CanvasElement, {
           theme: this.theme, lightCanvas: lightUi,
           scene: this.elements,
@@ -2601,6 +2596,12 @@ export class CanvasEngine {
     if (g.handle.includes("s")) y1 = Math.max(this.snapPoint({ x: r.x, y: r.y + r.h + dy }).y, y0 + MIN_SIZE);
 
     const id = snapshot.id;
+    // Content and minimum dimensions can force a larger box than the pointer requested.
+    const anchorBox = (box: TextElement | StickyElement) => ({
+      ...box,
+      x: g.handle.includes("w") ? x1 - box.width : x0,
+      y: g.handle.includes("n") ? y1 - box.height : y0,
+    });
     const resized = this.elements.map(el => {
       if (el.id !== id) return el;
       if (dx === 0 && dy === 0) return snapshot;
@@ -2613,7 +2614,7 @@ export class CanvasEngine {
             x: g.handle.includes("w") ? r.x+r.w-width : r.x,
             y: g.handle.includes("n") ? r.y+r.h-height : r.y };
         }
-        if(snapshot.textBox || snapshot.isDocCard)return this.remeasureText({...snapshot,...rect});
+        if (snapshot.textBox || snapshot.isDocCard) return anchorBox(this.remeasureText({...snapshot, ...rect}));
         const horizontal = g.handle.includes("w") || g.handle.includes("e");
         const vertical = g.handle.includes("n") || g.handle.includes("s");
         const scale = horizontal && vertical ? Math.max(rect.width / Math.max(r.w, 1), rect.height / Math.max(r.h, 1)) : horizontal ? rect.width / Math.max(r.w, 1) : rect.height / Math.max(r.h, 1);
@@ -2637,7 +2638,7 @@ export class CanvasEngine {
         const scale=horizontal&&vertical?Math.max(rect.width/Math.max(r.w,1),rect.height/Math.max(r.h,1)):horizontal?rect.width/Math.max(r.w,1):rect.height/Math.max(r.h,1),width=r.w*scale,height=r.h*scale;
         return {...snapshot,width,height,x:g.handle.includes("w")?r.x+r.w-width:r.x,y:g.handle.includes("n")?r.y+r.h-height:r.y};
       }
-      if (snapshot.type === "sticky") return this.fitSticky({ ...snapshot, ...rect });
+      if (snapshot.type === "sticky") return anchorBox(this.fitSticky({ ...snapshot, ...rect }));
       return { ...snapshot, ...rect };
     });
     this.elements = resolveBindings(resized, new Set([id]));
