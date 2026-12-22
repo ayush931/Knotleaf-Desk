@@ -38,7 +38,7 @@
     "@tiptap/starter-kit": "^3.32.0",
     "@y/websocket-server": "0.1.0",
     "better-auth": "^1.7.12",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.2",
     "highlight.js": "^11.12.0",
     "html2canvas": "^1.4.1",
     "katex": "^0.19.0",
@@ -50,7 +50,7 @@
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "ws": "^8.22.0",
+    "ws": "^8.23.4",
     "y-websocket": "^3.1.0",
     "yjs": "^13.6.33"
   },
@@ -70,7 +70,7 @@
     "tailwindcss": "^4",
     "typescript": "^5"
   },
-  "description": "Knotleaf Desk \u2014 an open-source canvas and notebook with portable projects.",
+  "description": "Knotleaf Desk — an open-source canvas and notebook with portable projects.",
   "license": "MIT",
   "author": "Whiteboard contributors",
   "homepage": "https://github.com/ayush931/excalidraw"
