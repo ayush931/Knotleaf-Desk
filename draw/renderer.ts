@@ -535,7 +535,6 @@ export function measureTextBlock(
 
 /** Visible glyph bounds for free text; stored alignment boxes need not be resized. */
 export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement): Bounds | null {
-  if(el.textRanges?.length)return null;
   const layout = layoutDocument(ctx, el.text, el.fontSize, el.fontFamily, el);
   const boxes: Bounds[] = [];
   ctx.save();
@@ -549,10 +548,62 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
     const list = line.listTextOffset !== undefined;
     const listAnchor = indent + (line.listTextOffset ?? 0);
     setFont(ctx, line.fontSize, el.fontFamily, line.fontWeight, line.isItalic);
-    const baseline = lineBoxMetrics(ctx, line.fontSize, LINE_HEIGHT).baseline;
+    let baseline = lineBoxMetrics(ctx, line.fontSize, LINE_HEIGHT).baseline;
+    const align = list || line.type === "quote" ? "left" : el.textAlign || "left";
+    const anchor = list ? listAnchor : line.type === "quote" ? 14 : align === "center" ? el.width / 2 : align === "right" ? el.width : indent;
+    const textY = ly + (line.type === "quote" ? 1 : 0);
+
+    if (line.content.trim() && el.textRanges?.length) {
+      const glyphs = Array.from(line.content);
+      let index = line.sourceOffset ?? 0;
+      const parts = glyphs.map(char => {
+        const style = rangeStyleAt(el.textRanges, index);
+        index += char.length;
+        const size = style.fontSize || line.fontSize;
+        const family = style.fontFamily || el.fontFamily;
+        const weight = (style.bold ?? el.bold) ? 700 : 500;
+        const italic = style.italic ?? el.italic;
+        return { char, style, size, family, weight, italic };
+      });
+      const widths = parts.map(part => {
+        setFont(ctx, part.size, part.family, part.weight, part.italic);
+        return ctx.measureText(part.char).width;
+      });
+      baseline = parts.reduce((max, part) => {
+        setFont(ctx, part.size, part.family, part.weight, part.italic);
+        return Math.max(max, lineBoxMetrics(ctx, part.size, LINE_HEIGHT).baseline);
+      }, 0);
+      const totalWidth = widths.reduce((a, b) => a + b, 0);
+      let left = align === "center" ? anchor - totalWidth / 2 : align === "right" ? anchor - totalWidth : anchor;
+      ctx.textAlign = "left";
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        setFont(ctx, part.size, part.family, part.weight, part.italic);
+        const metrics = ctx.measureText(part.char);
+        if (![metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent].every(Number.isFinite)) { ctx.restore(); return null; }
+        const partY = textY + baseline - lineBoxMetrics(ctx, part.size, LINE_HEIGHT).baseline;
+        let boxLeft = left - metrics.actualBoundingBoxLeft;
+        let boxRight = left + metrics.actualBoundingBoxRight;
+        let boxBottom = textY + baseline + metrics.actualBoundingBoxDescent;
+        const underline = part.style.underline ?? el.underline;
+        const strike = part.style.strikethrough ?? el.strikethrough ?? line.isStrikethrough;
+        if (underline || strike) {
+          boxLeft = Math.min(boxLeft, left);
+          boxRight = Math.max(boxRight, left + widths[i]);
+          if (underline) boxBottom = Math.max(boxBottom, partY + part.size * 1.05 + Math.max(1, part.size / 16) / 2);
+        }
+        boxes.push({ minX: el.x + boxLeft, maxX: el.x + boxRight, minY: el.y + textY + baseline - metrics.actualBoundingBoxAscent, maxY: el.y + boxBottom });
+        left += widths[i];
+      }
+      setFont(ctx, line.fontSize, el.fontFamily, line.fontWeight, line.isItalic);
+    }
+
     if (line.type === "quote") boxes.push({ minX: el.x, maxX: el.x + 3, minY: el.y + ly, maxY: el.y + ly + line.lineHeight - 2 });
-    if (line.type.startsWith("todo-")) { const top = el.y + ly + (line.lineHeight - CHECKBOX_SIZE) / 2; boxes.push({ minX: el.x + indent, maxX: el.x + indent + CHECKBOX_SIZE, minY: top, maxY: top + CHECKBOX_SIZE }); }
-    else if (line.type === "number") {
+    if (line.type.startsWith("todo-")) {
+      const top = el.y + ly + (line.lineHeight - CHECKBOX_SIZE) / 2;
+      const strokePad = line.type === "todo-unchecked" ? 0.7 : 0;
+      boxes.push({ minX: el.x + indent - strokePad, maxX: el.x + indent + CHECKBOX_SIZE + strokePad, minY: top - strokePad, maxY: top + CHECKBOX_SIZE + strokePad });
+    } else if (line.type === "number") {
       ctx.save();
       setFont(ctx, listNumberFontSize(line.fontSize), el.fontFamily, 600);
       ctx.textAlign = "right";
@@ -562,18 +613,24 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
       const markerX = el.x + listAnchor - LIST_MARKER_GAP;
       const markerY = el.y + ly + baseline;
       boxes.push({ minX: markerX - prefix.actualBoundingBoxLeft, maxX: markerX + prefix.actualBoundingBoxRight, minY: markerY - prefix.actualBoundingBoxAscent, maxY: markerY + prefix.actualBoundingBoxDescent });
+    } else if (line.type.startsWith("bullet-")) {
+      const bx = el.x + indent + 7;
+      const by = el.y + ly + line.lineHeight / 2;
+      const [rxL, rxR, ry] =
+        line.type === "bullet-circle" ? [3.75, 3.75, 3.75] :
+        line.type === "bullet-diamond" ? [4, 4, 4] :
+        line.type === "bullet-dash" ? [4, 4, 1] :
+        line.type === "bullet-arrow" ? [3, 4, 4] : [3, 3, 3];
+      boxes.push({ minX: bx - rxL, maxX: bx + rxR, minY: by - ry, maxY: by + ry });
     }
-    else if (line.type.startsWith("bullet-")) boxes.push({ minX: el.x + indent, maxX: el.x + indent + 18, minY: el.y + ly + line.lineHeight / 2 - 5, maxY: el.y + ly + line.lineHeight / 2 + 5 });
-    if (!line.content.trim()) continue;
-    const align = list || line.type === "quote" ? "left" : el.textAlign || "left";
+
+    if (!line.content.trim() || el.textRanges?.length) continue;
     ctx.textAlign = align;
     const metrics = ctx.measureText(line.content);
     if (![metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent].every(Number.isFinite)) { ctx.restore(); return null; }
-    const anchor = list ? listAnchor : line.type === "quote" ? 14 : align === "center" ? el.width / 2 : align === "right" ? el.width : indent;
-    const textY = ly + (line.type === "quote" ? 1 : 0);
     let bottom = textY + baseline + metrics.actualBoundingBoxDescent;
     let left = anchor - metrics.actualBoundingBoxLeft, right = anchor + metrics.actualBoundingBoxRight;
-    if (el.underline || el.strikethrough) {
+    if (el.underline || el.strikethrough || line.isStrikethrough) {
       const start = align === "center" ? anchor - metrics.width / 2 : align === "right" ? anchor - metrics.width : anchor;
       left = Math.min(left, start); right = Math.max(right, start + metrics.width);
       if (el.underline) bottom = Math.max(bottom, textY + line.fontSize * 1.05 + Math.max(1, line.fontSize / 16) / 2);
@@ -588,7 +645,7 @@ function cachedTextContentBounds(el: TextElement): Bounds | null {
   if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
   let entry = textBoundsContexts.get(document);
   if (!entry) { const ctx = document.createElement("canvas").getContext("2d"); if (!ctx) return null; entry = { ctx, cache: new Map() }; textBoundsContexts.set(document, entry); }
-  const key = JSON.stringify([el.text, el.width, el.fontSize, el.fontFamily, el.textAlign, el.bold, el.italic, el.underline, el.strikethrough]);
+  const key = JSON.stringify([el.text, el.textRanges, el.width, el.fontSize, el.fontFamily, el.textAlign, el.bold, el.italic, el.underline, el.strikethrough]);
   if (!entry.cache.has(key)) {
     if (entry.cache.size >= 1000) entry.cache.clear();
     entry.cache.set(key, textContentBounds(entry.ctx, { ...el, x: 0, y: 0 }));
@@ -1694,7 +1751,47 @@ function drawSticky(ctx: CanvasRenderingContext2D, el: CanvasElement) {
   ctx.fillStyle = el.stroke || "#1E293B";
   ctx.textBaseline = "top";
   ctx.textAlign = el.textAlign || "left";
-  if(el.textRanges?.length){const layout=layoutDocument(ctx,text,size,el.fontFamily||"sans",{...el,textBox:true,width:width-24});for(const line of layout.lines)drawStyledText(ctx,line.content,el.textAlign==="center"?x+width/2:el.textAlign==="right"?x+width-12:x+12,y+12+line.yOffset,line.fontSize,el,line.sourceOffset);ctx.restore();return;}
+  if (el.textRanges?.length) {
+    const available = Math.max(20, width - 24);
+    const family = el.fontFamily || "sans";
+    const paragraphs = (text || "").split("\n");
+    let offset = 0;
+    let ly = y + 12;
+    for (const para of paragraphs) {
+      let piece = "";
+      let pieceStart = offset;
+      let pieceWidth = 0;
+      let pieceMaxSize = size;
+      const flush = () => {
+        const lh = pieceMaxSize * LINE_HEIGHT;
+        if (ly + lh <= y + height) {
+          drawStyledText(ctx, piece, el.textAlign === "center" ? x + width / 2 : el.textAlign === "right" ? x + width - 12 : x + 12, ly, size, el, pieceStart);
+        }
+        ly += lh;
+      };
+      for (const char of para) {
+        const st = rangeStyleAt(el.textRanges, offset);
+        const charSize = st.fontSize || size;
+        setFont(ctx, charSize, st.fontFamily || family, (st.bold ?? el.bold) ? 700 : 500, st.italic ?? el.italic);
+        const w = ctx.measureText(char).width;
+        if (piece && pieceWidth + w > available) {
+          flush();
+          piece = "";
+          pieceStart = offset;
+          pieceWidth = 0;
+          pieceMaxSize = size;
+        }
+        piece += char;
+        pieceWidth += w;
+        pieceMaxSize = Math.max(pieceMaxSize, charSize);
+        offset += char.length;
+      }
+      flush();
+      offset += 1;
+    }
+    ctx.restore();
+    return;
+  }
   const lines = wrapText(ctx, text || "", Math.max(20, width - 24));
   const lineHeight = size * LINE_HEIGHT;
   let sourceOffset=0;
