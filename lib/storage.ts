@@ -9,8 +9,12 @@ import { loadPreferences } from "./preferences";
 import { roomExpiresAt } from "./roomExpiry.mjs";
 import { clearRoomHostAccess } from "./roomAccess";
 
+const LEGACY_ROOM_LIFETIME_MS = 24 * 60 * 60 * 1000;
 function expiredRoom(board: { id: string; createdAt: number; roomExpiresAt?: number }): boolean {
-  return isRoomBoardId(board.id) && (board.roomExpiresAt ?? roomExpiresAt(board.createdAt)) <= Date.now();
+  if (!isRoomBoardId(board.id)) return false;
+  // Rooms saved while links lasted 24 hours keep that old deadline here until they next sync.
+  const age = (board.roomExpiresAt ?? 0) - board.createdAt, legacy = age > 60_000 && age <= LEGACY_ROOM_LIFETIME_MS + 60_000;
+  return (board.roomExpiresAt && !legacy ? board.roomExpiresAt : roomExpiresAt(board.createdAt)) <= Date.now();
 }
 function removeRoomCache(id: string) {
   clearRoomHostAccess(id);

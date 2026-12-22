@@ -8,6 +8,7 @@ import {
   saveRoomHostAccess,
   getRoomHostAccess,
   clearRoomHostAccess,
+  extendRoomHostAccess,
 } from "../lib/roomAccess.ts";
 test("creator host capability is private, hashed in storage, scoped to its room and survives store restart", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "knotleaf-host-")),
@@ -59,6 +60,11 @@ test("host access stays separate from boards and expires with the room", () => {
     ).toBe(true);
     expect(getRoomHostAccess(id)).toBe(token);
     expect([...records.keys()]).toEqual([`knotleaf.room-host.${id}`]);
+    const later = Date.now() + 86400000 * 365;
+    extendRoomHostAccess(id, later);
+    expect(JSON.parse(records.get(`knotleaf.room-host.${id}`))).toEqual({ token, expiresAt: later });
+    extendRoomHostAccess(id, Date.now() + 1000);
+    expect(JSON.parse(records.get(`knotleaf.room-host.${id}`)).expiresAt).toBe(later);
     clearRoomHostAccess(id);
     expect(getRoomHostAccess(id)).toBeUndefined();
     expect(records.has(`knotleaf.room-host.${id}`)).toBe(false);

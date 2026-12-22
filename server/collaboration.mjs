@@ -12,7 +12,11 @@ import { setupWSConnection, setPersistence, docs } from '@y/websocket-server/uti
 import { attachClassroomServer } from './classroom.mjs';
 import { handleRoomHttp } from './room-http.mjs';
 import { createRoomStore } from './database.mjs';
-import { ROOM_LIFETIME_MS } from '../lib/roomExpiry.mjs';
+import { ROOM_LIFETIME_TEXT } from '../lib/roomExpiry.mjs';
+import { setDeadlineTimer } from '../lib/deadlineTimer.mjs';
+
+// Access checks and per-room timers enforce expiry; the sweep only clears leftovers.
+const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** Invite IDs are bearer capabilities: anyone with a room link can edit that room. */
 export function createCollaborationServer({ host = '127.0.0.1', port = 3002, directory = path.resolve('.collab-data'), origins = [], httpServer, pathPrefix = "/", roomStore } = {}) {
@@ -68,9 +72,9 @@ export function createCollaborationServer({ host = '127.0.0.1', port = 3002, dir
   const classroom = attachClassroomServer(server,{store:roomStore,origins,maxParticipants:process.env.CLASSROOM_MAX_PARTICIPANTS});
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   const expireRoom = name => {
-    expired.add(name); clearTimeout(expiryTimers.get(name)); expiryTimers.delete(name);
+    expired.add(name); expiryTimers.get(name)?.cancel(); expiryTimers.delete(name);
     clearTimeout(timers.get(name)); timers.delete(name); loaded.delete(name);
-    for (const socket of sockets.clients) if (socket.roomId === name) { socket.removeAllListeners('message'); socket.close(4001, 'Room expired after 24 hours'); }
+    for (const socket of sockets.clients) if (socket.roomId === name) { socket.removeAllListeners('message'); socket.close(4001, `Room expired after ${ROOM_LIFETIME_TEXT}`); }
     classroom.expireRoom(name);
     const doc = docs.get(name); if (doc) { docs.delete(name); doc.destroy(); }
     for (const suffix of ['.json', '.json.tmp', '.bin', '.bin.tmp']) fs.rmSync(path.join(directory, name + suffix), { force: true });
@@ -81,16 +85,18 @@ export function createCollaborationServer({ host = '127.0.0.1', port = 3002, dir
       const ids = await roomStore?.purgeExpired?.() || [];
       for (const id of ids) expireRoom(id);
       // Recovery files must not resurrect rooms removed by a previous process.
+      const checked = new Set(ids);
       if (roomStore) for (const file of fs.readdirSync(directory)) {
         const id = file.replace(/\.(?:bin|json)(?:\.tmp)?$/, '');
-        if (id === file || !/^[a-f\d-]{36}$/i.test(id)) continue;
-        if (!await roomStore.load(id)) expireRoom(id);
+        if (id === file || checked.has(id) || !/^[a-f\d-]{36}$/i.test(id)) continue;
+        checked.add(id);
+        if (!await (roomStore.status ? roomStore.status(id) : roomStore.load(id))) expireRoom(id);
       }
       return ids.length;
     })().finally(() => { sweeping = undefined; });
     return sweeping;
   };
-  const sweepTimer = setInterval(() => { cleanupExpired().catch(error => console.error('Room expiry cleanup failed:', error.message)); }, 60000);
+  const sweepTimer = setInterval(() => { cleanupExpired().catch(error => console.error('Room expiry cleanup failed:', error.message)); }, SWEEP_INTERVAL_MS);
   sweepTimer.unref();
   void cleanupExpired().catch(error => console.error('Room expiry cleanup failed:', error.message));
   server.on('upgrade', async (request, socket, head) => {
@@ -109,7 +115,11 @@ export function createCollaborationServer({ host = '127.0.0.1', port = 3002, dir
         if (deadline !== undefined && Number.isFinite(deadline)) {
           if (deadline <= Date.now()) { expireRoom(room); socket.end('HTTP/1.1 410 Gone\r\n\r\n'); return; }
           deadlines.set(room, deadline);
-          if (!expiryTimers.has(room)) expiryTimers.set(room, setTimeout(() => { expireRoom(room); void cleanupExpired().catch(error => console.error('Room expiry cleanup failed:', error.message)); }, Math.min(ROOM_LIFETIME_MS, deadline - Date.now())));
+          if (!expiryTimers.has(room)) expiryTimers.set(room, setDeadlineTimer(() => {
+            expireRoom(room);
+            // Reading an expired room deletes its stored record.
+            void roomStore.load(room).catch(error => console.error('Room expiry cleanup failed:', error.message));
+          }, deadline));
         }
         if (!docs.has(room)) loaded.set(room, stored.state);
       } catch { socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n'); return; }
@@ -124,7 +134,7 @@ export function createCollaborationServer({ host = '127.0.0.1', port = 3002, dir
     handleHttp: (request,response) => handleRoomHttp(request,response,{store:roomStore,origins,appUrl:process.env.NEXT_PUBLIC_APP_URL,cleanupExpired,websocketUrl:pathPrefix.replace(/\/$/,'')||'/'}),
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => resolve(server.address())); }),
     close: async () => {
-      clearInterval(sweepTimer); for (const timer of expiryTimers.values()) clearTimeout(timer);
+      clearInterval(sweepTimer); for (const timer of expiryTimers.values()) timer.cancel();
       await sweeping;
       for (const timer of timers.values()) clearTimeout(timer);
       await Promise.allSettled([...writes.values()]);
