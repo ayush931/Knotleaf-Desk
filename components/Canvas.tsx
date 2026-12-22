@@ -8,7 +8,7 @@ import { usePointerDrag } from "@/lib/usePointerDrag";
 import { sceneFontFamilies } from "@/draw/fonts";
 
 import {
-  Heading1, List, CheckSquare, Quote, Check, PanelsTopLeft, Bug, Download, X,
+  Heading1, List, ListOrdered, CheckSquare, Quote, Check, PanelsTopLeft, Bug, Download, X,
   Circle, Columns2, FileText, Grid3X3,
   LayoutTemplate, Magnet, Maximize2, Minus, Moon, MousePointer2, NotebookPen,
   Palette, Play, Redo2, Scan, Shapes, Sparkles, Square, Sun,
@@ -826,16 +826,20 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
     if (!inlineTextareaRef.current || !inlineText) return;
     const textarea = inlineTextareaRef.current;
     const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
     const val = textarea.value;
 
     const lineStart = start === 0 ? 0 : val.lastIndexOf("\n", start - 1) + 1;
-    let lineEnd = val.indexOf("\n", start);
+    const last = end > start && val[end - 1] === "\n" ? end - 1 : end;
+    let lineEnd = val.indexOf("\n", last);
     if (lineEnd === -1) lineEnd = val.length;
 
-    const currentLine = val.slice(lineStart, lineEnd);
+    const block = val.slice(lineStart, lineEnd);
 
     if (prefix === "---") {
-      const newLine = currentLine.trim() ? `${currentLine}\n---\n` : "---\n";
+      const newLine = block.trim() ? `${block}\n---\n` : "---\n";
+      inlineEditSelection.current ??= { start, end };
+      inlineEditChanges.current = [{ start: lineStart, end: lineEnd, text: newLine }];
       const nextVal = val.slice(0, lineStart) + newLine + val.slice(lineEnd);
       setInlineText({ ...inlineText, text: nextVal });
       setTimeout(() => {
@@ -847,21 +851,34 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       return;
     }
 
-    // Strip any existing bullet/prefix
-    const stripped = currentLine.replace(
-      /^(\s*)(#+\s+|>\s*|(\-\s*|\*\s*)?\[[ xX]\]\s+|([•○▪◆–→]|\d+\.|\-|\*)\s*)/,
-      "$1"
-    );
-    const leadingSpaces = currentLine.match(/^\s*/)?.[0] || "";
-    const cleanContent = stripped.slice(leadingSpaces.length);
+    const lines = block.split("\n");
+    const stripPattern = /^([ \t]*)(?:#+\s+|>\s*|(?:[-*+]\s*)?\[\s*[xX]?\s*\]\s+|(?:--|->|[•○▪■◆◇–→▸]|\d+\.|[-*+])\s+)/;
+    const isOrdered = prefix === "1.";
+    const allHavePrefix = isOrdered
+      ? lines.every(line => /^[ \t]*\d+\.\s+/.test(line))
+      : lines.every(line => line.trimStart().startsWith(`${prefix} `));
 
-    const newLine = `${leadingSpaces}${prefix} ${cleanContent}`;
-    const nextVal = val.slice(0, lineStart) + newLine + val.slice(lineEnd);
+    const updatedLines = lines.map((line, index) => {
+      const leading = line.match(/^[ \t]*/)?.[0] || "";
+      const stripped = line.replace(stripPattern, "$1");
+      const cleanContent = stripped.slice(leading.length);
+      if (allHavePrefix) return `${leading}${cleanContent}`;
+      const marker = isOrdered ? `${index + 1}.` : prefix;
+      return `${leading}${marker} ${cleanContent}`;
+    });
+
+    const replacement = updatedLines.join("\n");
+    inlineEditSelection.current ??= { start, end };
+    inlineEditChanges.current = [{ start: lineStart, end: lineEnd, text: replacement }];
+    const nextVal = val.slice(0, lineStart) + replacement + val.slice(lineEnd);
+    const nextStart = start === end ? Math.max(lineStart, start + (replacement.length - block.length)) : lineStart;
+    const nextEnd = start === end ? nextStart : lineStart + replacement.length;
 
     setInlineText({ ...inlineText, text: nextVal });
     setTimeout(() => {
       if (textarea) {
-        textarea.selectionStart = textarea.selectionEnd = lineStart + newLine.length;
+        textarea.selectionStart = nextStart;
+        textarea.selectionEnd = nextEnd;
         textarea.focus();
       }
     }, 0);
@@ -1256,9 +1273,9 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
                 {selectedElement?.type === "text" && selectedElement.isDocCard && <div
                   role="toolbar" aria-label="Document formatting"
                   onMouseDown={e=>e.preventDefault()}
-                  style={{position:"absolute",left:`clamp(8px, ${inlineScreenX}px, calc(100% - 184px))`,top:Math.max(8,inlineScreenY-40),zIndex:40}}
+                  style={{position:"absolute",left:`clamp(8px, ${inlineScreenX}px, calc(100% - 216px))`,top:Math.max(8,inlineScreenY-40),zIndex:40}}
                   className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-1 py-1 text-xs shadow-lg">
-                  {[{label:"Heading",icon:Heading1,prefix:"#"},{label:"Bullet list",icon:List,prefix:"•"},{label:"Checklist",icon:CheckSquare,prefix:"[ ]"},{label:"Quote",icon:Quote,prefix:">"}].map(tool=><button type="button" key={tool.label} aria-label={tool.label} title={tool.label} className="note-tool" onClick={()=>handleInsertPrefix(tool.prefix)}><tool.icon className="h-4 w-4"/></button>)}
+                  {[{label:"Heading",icon:Heading1,prefix:"#"},{label:"Bullet list",icon:List,prefix:"•"},{label:"Numbered list",icon:ListOrdered,prefix:"1."},{label:"Checklist",icon:CheckSquare,prefix:"[ ]"},{label:"Quote",icon:Quote,prefix:">"}].map(tool=><button type="button" key={tool.label} aria-label={tool.label} title={tool.label} className="note-tool" onClick={()=>handleInsertPrefix(tool.prefix)}><tool.icon className="h-4 w-4"/></button>)}
                   <button type="button" aria-label="Finish document editing" title="Finish · Ctrl/Cmd+Enter" className="note-tool text-neutral-400" onClick={commitInline}><Check className="h-4 w-4"/></button>
                 </div>}
 

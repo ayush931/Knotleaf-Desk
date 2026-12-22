@@ -23,3 +23,45 @@ test('Tab and Shift+Tab affect all selected lines and retain the intended select
  expect(textEdit(indented.text,indented.start,indented.end,'outdent')).toMatchObject({text:value,start:0,end:13});
  expect(textEdit('  First',4,4,'outdent')).toMatchObject({text:'First',start:2,end:2});
 });
+
+test('auto-list continuation handles markdown checklists, symbol bullets, caret position, and split spacing',()=>{
+ for(const [line,expectedNext] of [
+  ['- [ ] Task','- [ ] '],
+  ['- [x] Done','- [ ] '],
+  ['* [X] Done','* [ ] '],
+  ['+ Item','+ '],
+  ['-- Dash','-- '],
+  ['-> Arrow','-> '],
+ ]){
+  const next=textEdit(line,line.length,line.length,'enter');
+  expect(next.text).toBe(line+'\n'+expectedNext);
+  expect(textEdit(next.text,next.start,next.end,'enter').text).toBe(line+'\n');
+ }
+ // Caret inside marker does not delete the marker; caret right after marker splits cleanly.
+ expect(textEdit('- hello',1,1,'enter').text).toBe('-\n hello');
+ expect(textEdit('- hello',2,2,'enter').text).toBe('- \n- hello');
+ expect(textEdit('1. hello',3,3,'enter').text).toBe('1. \n2. hello');
+ // Splitting right before a space avoids a double space on the new item.
+ expect(textEdit('1. hello world',8,8,'enter')).toMatchObject({text:'1. hello\n2. world',start:12,end:12});
+});
+
+test('ordered lists auto-renumber on Enter, nested outdent, Tab, and Shift+Tab',()=>{
+ const inserted=textEdit('1. First\n  1. Sub\n2. Second\n3. Third',8,8,'enter');
+ expect(inserted.text).toBe('1. First\n2. \n  1. Sub\n3. Second\n4. Third');
+ expect(inserted.start).toBe(12);
+
+ // Empty indented ordered item outdents to parent list and continues its numbering, then exits on second Enter.
+ const nested='1. First\n  1. Sub\n  2. ';
+ const outdented=textEdit(nested,nested.length,nested.length,'enter');
+ expect(outdented.text).toBe('1. First\n  1. Sub\n2. ');
+ expect(textEdit(outdented.text,outdented.start,outdented.end,'enter').text).toBe('1. First\n  1. Sub\n');
+
+ // Tab on item 2 starts nested list at 1. and renumbers item 3 -> 2.; Shift+Tab restores 1, 2, 3.
+ const list='1. First\n2. Second\n3. Third';
+ const tabbed=textEdit(list,12,12,'indent');
+ expect(tabbed.text).toBe('1. First\n  1. Second\n2. Third');
+ expect(tabbed.start).toBe(14);
+ const untabbed=textEdit(tabbed.text,tabbed.start,tabbed.end,'outdent');
+ expect(untabbed.text).toBe(list);
+ expect(untabbed.start).toBe(12);
+});

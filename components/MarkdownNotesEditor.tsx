@@ -5,7 +5,7 @@ import { NotePreview } from "./NotePreview";
 import { findNoteMatches, replaceAllNoteMatches } from "@/lib/notesSearch";
 import { highlightNotesSource } from "@/lib/code";
 import { continueNoteList, formatNotes, indentNotes, noteHeadings, type NoteEdit, type NoteFormat } from "@/lib/notesEditing";
-import { Heading1, List, CheckSquare, Code, Quote, Download, Eye, Edit3, Bold, Italic, ListTree, X, Search, Copy, ArrowUp, ArrowDown } from "lucide-react";
+import { Heading1, List, ListOrdered, CheckSquare, Code, Quote, Download, Eye, Edit3, Bold, Italic, ListTree, X, Search, Copy, ArrowUp, ArrowDown } from "lucide-react";
 
 interface DocEditorProps {
   value: string; onChange: (value: string) => void; onExportMarkdown: () => void;
@@ -18,6 +18,7 @@ const tools: {label:string;icon:typeof Bold;format:NoteFormat;shortcut?:string}[
   {label:"Bold (Ctrl/Cmd+B)",icon:Bold,format:"bold",shortcut:"Control+b Meta+b"},
   {label:"Italic (Ctrl/Cmd+I)",icon:Italic,format:"italic",shortcut:"Control+i Meta+i"},
   {label:"Bullet list",icon:List,format:"bullet"},
+  {label:"Numbered list",icon:ListOrdered,format:"ordered"},
   {label:"Checklist",icon:CheckSquare,format:"checklist"},
   {label:"Code block",icon:Code,format:"code"},
   {label:"Quote",icon:Quote,format:"quote"},

@@ -1,14 +1,14 @@
 "use client";
 import {NotesThemeContext} from "@/lib/notesThemeContext";
 import React, { useContext,useEffect, useId, useMemo, useRef, useState } from 'react';
-import { FileText, Code2, Eye, Columns2, ListTree, Search, MoreHorizontal, Copy, Download, Maximize2, X, ArrowUp, ArrowDown, Bold, Italic, Heading1, List, Quote, Braces, CheckSquare } from 'lucide-react';
+import { FileText, Code2, Eye, Columns2, ListTree, Search, MoreHorizontal, Copy, Download, Maximize2, X, ArrowUp, ArrowDown, Bold, Italic, Heading1, List, ListOrdered, Quote, Braces, CheckSquare } from 'lucide-react';
 import { MarkdownPreviewBoundary } from './MarkdownPreviewBoundary';
 import { loadPreferences, savePreferences } from '@/lib/preferences';
 import { continueNoteList, formatNotes, indentNotes, noteHeadings, type NoteEdit, type NoteFormat } from '@/lib/notesEditing';
 import { markdownCaret, markdownLineStarts, markdownMatches, markdownWords, replaceMarkdownMatches, type MarkdownView, type MarkdownWorkspaceSettings, type PreviewHeading } from '@/lib/markdownWorkspace';
 const Preview=React.lazy(()=>import('./NotePreview').then(module=>({default:module.NotePreview})));
 const LINE_HEIGHT=22;
-const formats:{label:string;format:NoteFormat;icon:typeof Bold}[]=[{label:'Heading',format:'heading',icon:Heading1},{label:'Bold',format:'bold',icon:Bold},{label:'Italic',format:'italic',icon:Italic},{label:'Bullet list',format:'bullet',icon:List},{label:'Checklist',format:'checklist',icon:CheckSquare},{label:'Quote',format:'quote',icon:Quote},{label:'Code block',format:'code',icon:Braces}];
+const formats:{label:string;format:NoteFormat;icon:typeof Bold}[]=[{label:'Heading',format:'heading',icon:Heading1},{label:'Bold',format:'bold',icon:Bold},{label:'Italic',format:'italic',icon:Italic},{label:'Bullet list',format:'bullet',icon:List},{label:'Numbered list',format:'ordered',icon:ListOrdered},{label:'Checklist',format:'checklist',icon:CheckSquare},{label:'Quote',format:'quote',icon:Quote},{label:'Code block',format:'code',icon:Braces}];
 export interface MarkdownWorkspaceProps {
   value:string;onChange:(value:string)=>void;title?:string;documentKey?:string;initialView?:MarkdownView;viewToken?:number;
   navigation?:React.ReactNode;footerActions?:React.ReactNode;onDownload?:()=>void|Promise<void>;onWriting?:()=>void;sourceLabel?:string;status?:string;scopeLabel?:string;busy?:boolean;lightweight?:boolean;maxLength?:number;

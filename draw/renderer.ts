@@ -309,6 +309,7 @@ export interface DocLine {
   content: string;
   prefix?: string;
   indentLevel: number;
+  listTextOffset?: number;
   fontSize: number;
   fontWeight: number | string;
   isItalic?: boolean;
@@ -324,6 +325,22 @@ export interface DocumentLayout {
   totalHeight: number;
 }
 
+const ORDERED_LIST_PREFIX = /^(\d+\.)\s+/;
+const LIST_TEXT_OFFSET = 22;
+const LIST_MARKER_GAP = 6;
+const CHECKBOX_SIZE = 14;
+
+function listNumberFontSize(fontSize: number) {
+  return Math.max(10, fontSize - 1);
+}
+
+function documentIndent(line: string) {
+  const leading = line.match(/^[ \t]*/)?.[0] || "";
+  let width = 0;
+  for (const ch of leading) width += ch === "\t" ? 2 : 1;
+  return Math.min(6, Math.floor(width / 2));
+}
+
 export function layoutDocument(
   ctx: CanvasRenderingContext2D | null,
   text: string,
@@ -333,98 +350,132 @@ export function layoutDocument(
 ): DocumentLayout {
   const wraps = formatting.textBox || formatting.isDocCard;
   const rawLines = text.split("\n");
+  const orderedPrefixes = rawLines.map(raw => raw.trimStart().match(ORDERED_LIST_PREFIX));
+  const numberOffsets = new Map<number, number>();
+  const markerSize = listNumberFontSize(baseFontSize);
+  orderedPrefixes.forEach((ordered, index) => {
+    if (!ordered) return;
+    if (!numberOffsets.size && ctx) {
+      ctx.save();
+      setFont(ctx, markerSize, family, 600);
+      ctx.textAlign = "right";
+    }
+    const prefix = ordered[1];
+    const level = documentIndent(rawLines[index]);
+    const metrics = ctx?.measureText(prefix);
+    const width = Math.max(metrics?.width ?? prefix.length * markerSize * 0.6, metrics?.actualBoundingBoxLeft || 0);
+    numberOffsets.set(level, Math.max(numberOffsets.get(level) ?? LIST_TEXT_OFFSET, Math.ceil(width) + LIST_MARKER_GAP));
+  });
+  if (numberOffsets.size) ctx?.restore();
   const lines: DocLine[] = [];
   let currentY = 0;
   let maxLineWidth = 0;
 
   for (let i = 0; i < rawLines.length; i++) {
     const raw = rawLines[i];
-    const leadingSpaces = raw.match(/^\s*/)?.[0].length || 0;
-    const indentLevel = Math.min(6, Math.floor(leadingSpaces / 2));
-    const trimmed = raw.trim();
+    const leadingSpaces = raw.match(/^[ \t]*/)?.[0].length || 0;
+    const indentLevel = documentIndent(raw);
+    const trimmedStart = raw.slice(leadingSpaces);
+    const trimmed = trimmedStart.trimEnd();
+    const ordered = orderedPrefixes[i];
 
     let type: DocLine["type"] = "normal";
-    let content = raw.slice(leadingSpaces);
+    let content = trimmedStart;
     let prefix = "";
+    let prefixLength = 0;
     let fontSize = baseFontSize;
     let fontWeight: number | string = formatting.bold ? 700 : 500;
     let isItalic = !!formatting.italic;
     let isStrikethrough = false;
     let lineHeight = baseFontSize * LINE_HEIGHT;
 
-    if (trimmed.startsWith("# ")) {
+    let match: RegExpMatchArray | null = null;
+    if (trimmedStart.startsWith("# ")) {
       type = "h1";
-      content = trimmed.slice(2);
+      prefixLength = 2;
+      content = trimmedStart.slice(2);
       fontSize = Math.round(baseFontSize * 1.5);
       fontWeight = 700;
       lineHeight = Math.round(fontSize * 1.35) + 6;
-    } else if (trimmed.startsWith("## ")) {
+    } else if (trimmedStart.startsWith("## ")) {
       type = "h2";
-      content = trimmed.slice(3);
+      prefixLength = 3;
+      content = trimmedStart.slice(3);
       fontSize = Math.round(baseFontSize * 1.25);
       fontWeight = 600;
       lineHeight = Math.round(fontSize * 1.35) + 4;
-    } else if (trimmed.startsWith("### ")) {
+    } else if (trimmedStart.startsWith("### ")) {
       type = "h3";
-      content = trimmed.slice(4);
+      prefixLength = 4;
+      content = trimmedStart.slice(4);
       fontSize = Math.round(baseFontSize * 1.12);
       fontWeight = 600;
       lineHeight = Math.round(fontSize * 1.35) + 2;
     } else if (trimmed === "---" || trimmed === "***" || trimmed === "___") {
       type = "divider";
+      prefixLength = trimmedStart.length;
       content = "";
       lineHeight = 16;
-    } else if (trimmed.startsWith("> ")) {
+    } else if (trimmedStart.startsWith("> ")) {
       type = "quote";
-      content = trimmed.slice(2);
+      prefixLength = 2;
+      content = trimmedStart.slice(2);
       isItalic = true;
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^(\-\s*|\*\s*)?\[\s*\]\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\-\s*|\*\s*|\+\s*)?\[\s*\]\s+/))) {
       type = "todo-unchecked";
-      content = trimmed.replace(/^(\-\s*|\*\s*)?\[\s*\]\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "[ ]";
       lineHeight = baseFontSize * LINE_HEIGHT + 3;
-    } else if (/^(\-\s*|\*\s*)?\[[xX]\]\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\-\s*|\*\s*|\+\s*)?\[[xX]\]\s+/))) {
       type = "todo-checked";
-      content = trimmed.replace(/^(\-\s*|\*\s*)?\[[xX]\]\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "[x]";
       isStrikethrough = true;
       lineHeight = baseFontSize * LINE_HEIGHT + 3;
-    } else if (/^(\u2022|\-|\*)\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\u2022|\-|\*|\+)\s+/))) {
       type = "bullet-disc";
-      content = trimmed.replace(/^(\u2022|\-|\*)\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "•";
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^(\u25CB|o|\(\))\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\u25CB|o|\(\))\s+/))) {
       type = "bullet-circle";
-      content = trimmed.replace(/^(\u25CB|o|\(\))\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "○";
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^(\u25AA|\u25A0)\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\u25AA|\u25A0)\s+/))) {
       type = "bullet-square";
-      content = trimmed.replace(/^(\u25AA|\u25A0)\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "▪";
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^(\u25C6|\u25C7)\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\u25C6|\u25C7)\s+/))) {
       type = "bullet-diamond";
-      content = trimmed.replace(/^(\u25C6|\u25C7)\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "◆";
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^(\u2013|\-\-)\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\u2013|\-\-)\s+/))) {
       type = "bullet-dash";
-      content = trimmed.replace(/^(\u2013|\-\-)\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "–";
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^(\u2192|\->|\u25B8)\s+/.test(trimmed)) {
+    } else if ((match = trimmedStart.match(/^(\u2192|\->|\u25B8)\s+/))) {
       type = "bullet-arrow";
-      content = trimmed.replace(/^(\u2192|\->|\u25B8)\s+/, "");
+      prefixLength = match[0].length;
+      content = trimmedStart.slice(prefixLength);
       prefix = "→";
       lineHeight = baseFontSize * LINE_HEIGHT;
-    } else if (/^\d+\.\s+/.test(trimmed)) {
+    } else if (ordered) {
       type = "number";
-      const match = trimmed.match(/^(\d+\.)\s+/);
-      prefix = match ? match[1] : "1.";
-      content = trimmed.replace(/^\d+\.\s+/, "");
+      prefixLength = ordered[0].length;
+      prefix = ordered[1];
+      content = trimmedStart.slice(prefixLength);
       lineHeight = baseFontSize * LINE_HEIGHT;
     }
 
@@ -435,13 +486,15 @@ export function layoutDocument(
     }
 
     const indentPx = indentLevel * 18;
-    const gutterPx =
-      type.startsWith("bullet-") || type === "number" || type.startsWith("todo-") ? 24 : type === "quote" ? 18 : 0;
+    const listTextOffset = type === "number" ? numberOffsets.get(indentLevel) :
+      type.startsWith("bullet-") || type.startsWith("todo-") ? LIST_TEXT_OFFSET : undefined;
+    const gutterPx = listTextOffset ?? (type === "quote" ? 18 : 0);
     const available = Math.max(16,(formatting.width||240)-indentPx-gutterPx);
     const measureContext=ctx||{measureText:(value:string)=>({width:value.length*fontSize*0.6})} as CanvasRenderingContext2D;
     let pieces=wraps?wrapText(measureContext,content,available):[content];
+    const contentStart = leadingSpaces + prefixLength;
     if(wraps && ctx && formatting.textRanges?.length){
-      pieces=[];let piece="", width=0, offset=rawLines.slice(0,i).reduce((n,l)=>n+l.length+1,0)+raw.indexOf(content);
+      pieces=[];let piece="", width=0, offset=rawLines.slice(0,i).reduce((n,l)=>n+l.length+1,0)+contentStart;
       ctx.save();
       for(const char of content){const st=rangeStyleAt(formatting.textRanges,offset);setFont(ctx,st.fontSize||fontSize,st.fontFamily||family,(st.bold??formatting.bold)?700:500,st.italic??formatting.italic);const w=ctx.measureText(char).width;
         if(piece&&width+w>available){pieces.push(piece);piece="";width=0;}piece+=char;width+=w;offset+=char.length;
@@ -454,9 +507,10 @@ export function layoutDocument(
       lineHeight=Math.max(lineHeight,rangeSize*LINE_HEIGHT);
       const lineWidth=indentPx+gutterPx+(wraps?measureContext.measureText(pieces[piece]).width:measuredContentWidth);
       let richWidth=lineWidth;
-      if(ctx&&formatting.textRanges?.length){let offset=rangeStart+raw.indexOf(content)+pieces.slice(0,piece).reduce((n,p)=>n+p.length,0);richWidth=indentPx+gutterPx;ctx.save();for(const char of pieces[piece]){const st=rangeStyleAt(formatting.textRanges,offset);setFont(ctx,st.fontSize||fontSize,st.fontFamily||family,(st.bold??formatting.bold)?700:500,st.italic??formatting.italic);richWidth+=ctx.measureText(char).width;offset+=char.length;}ctx.restore();}
+      if(ctx&&formatting.textRanges?.length){let offset=rangeStart+contentStart+pieces.slice(0,piece).reduce((n,p)=>n+p.length,0);richWidth=indentPx+gutterPx;ctx.save();for(const char of pieces[piece]){const st=rangeStyleAt(formatting.textRanges,offset);setFont(ctx,st.fontSize||fontSize,st.fontFamily||family,(st.bold??formatting.bold)?700:500,st.italic??formatting.italic);richWidth+=ctx.measureText(char).width;offset+=char.length;}ctx.restore();}
       maxLineWidth=Math.max(maxLineWidth,richWidth);
-      lines.push({sourceOffset:rawLines.slice(0,i).reduce((n,l)=>n+l.length+1,0)+raw.indexOf(content)+pieces.slice(0,piece).reduce((n,p)=>n+p.length,0),raw,sourceLine:i,type:piece===0?type:"normal",content:pieces[piece],prefix:piece===0?prefix:undefined,indentLevel,fontSize,fontWeight,isItalic,isStrikethrough,lineHeight,yOffset:currentY,width:richWidth});
+      const pieceType: DocLine["type"] = piece === 0 ? type : type === "quote" ? "quote" : "normal";
+      lines.push({sourceOffset:rangeStart+contentStart+pieces.slice(0,piece).reduce((n,p)=>n+p.length,0),raw,sourceLine:i,type:pieceType,content:pieces[piece],prefix:piece===0?prefix:undefined,indentLevel,listTextOffset,fontSize,fontWeight,isItalic,isStrikethrough,lineHeight,yOffset:currentY,width:richWidth});
       currentY+=lineHeight;
     }
   }
@@ -484,33 +538,38 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
   if(el.textRanges?.length)return null;
   const layout = layoutDocument(ctx, el.text, el.fontSize, el.fontFamily, el);
   const boxes: Bounds[] = [];
-  ctx.save(); ctx.textBaseline = "top";
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
   for (const line of layout.lines) {
     const ly = line.yOffset, indent = line.indentLevel * 18;
     if (line.type === "divider") {
       boxes.push({ minX: el.x, maxX: el.x + Math.max(el.width, layout.totalWidth, 120), minY: el.y + ly + 7.5, maxY: el.y + ly + 8.5 });
       continue;
     }
-    const list = line.type.startsWith("bullet-") || line.type === "number" || line.type.startsWith("todo-");
-    if (line.type === "quote") boxes.push({ minX: el.x, maxX: el.x + 3, minY: el.y + ly, maxY: el.y + ly + line.lineHeight - 2 });
-    if (line.type.startsWith("todo-")) { const top = el.y + ly + (line.lineHeight - 14) / 2; boxes.push({ minX: el.x + indent, maxX: el.x + indent + 14, minY: top, maxY: top + 14 }); }
-    else if (line.type === "number") {
-      ctx.textBaseline = "top";
-      setFont(ctx, Math.max(10, line.fontSize - 1), el.fontFamily, 600); ctx.textAlign = "right";
-      const prefix = ctx.measureText(line.prefix || "1.");
-      if (![prefix.actualBoundingBoxLeft, prefix.actualBoundingBoxRight, prefix.actualBoundingBoxAscent, prefix.actualBoundingBoxDescent].every(Number.isFinite)) { ctx.restore(); return null; }
-      boxes.push({ minX: el.x + indent + 16 - prefix.actualBoundingBoxLeft, maxX: el.x + indent + 16 + prefix.actualBoundingBoxRight, minY: el.y + ly + 1 - prefix.actualBoundingBoxAscent, maxY: el.y + ly + 1 + prefix.actualBoundingBoxDescent });
-    }
-    else if (list) boxes.push({ minX: el.x + indent, maxX: el.x + indent + 18, minY: el.y + ly + line.lineHeight / 2 - 5, maxY: el.y + ly + line.lineHeight / 2 + 5 });
-    if (!line.content.trim()) continue;
+    const list = line.listTextOffset !== undefined;
+    const listAnchor = indent + (line.listTextOffset ?? 0);
     setFont(ctx, line.fontSize, el.fontFamily, line.fontWeight, line.isItalic);
+    const baseline = lineBoxMetrics(ctx, line.fontSize, LINE_HEIGHT).baseline;
+    if (line.type === "quote") boxes.push({ minX: el.x, maxX: el.x + 3, minY: el.y + ly, maxY: el.y + ly + line.lineHeight - 2 });
+    if (line.type.startsWith("todo-")) { const top = el.y + ly + (line.lineHeight - CHECKBOX_SIZE) / 2; boxes.push({ minX: el.x + indent, maxX: el.x + indent + CHECKBOX_SIZE, minY: top, maxY: top + CHECKBOX_SIZE }); }
+    else if (line.type === "number") {
+      ctx.save();
+      setFont(ctx, listNumberFontSize(line.fontSize), el.fontFamily, 600);
+      ctx.textAlign = "right";
+      const prefix = ctx.measureText(line.prefix || "1.");
+      ctx.restore();
+      if (![prefix.actualBoundingBoxLeft, prefix.actualBoundingBoxRight, prefix.actualBoundingBoxAscent, prefix.actualBoundingBoxDescent].every(Number.isFinite)) { ctx.restore(); return null; }
+      const markerX = el.x + listAnchor - LIST_MARKER_GAP;
+      const markerY = el.y + ly + baseline;
+      boxes.push({ minX: markerX - prefix.actualBoundingBoxLeft, maxX: markerX + prefix.actualBoundingBoxRight, minY: markerY - prefix.actualBoundingBoxAscent, maxY: markerY + prefix.actualBoundingBoxDescent });
+    }
+    else if (line.type.startsWith("bullet-")) boxes.push({ minX: el.x + indent, maxX: el.x + indent + 18, minY: el.y + ly + line.lineHeight / 2 - 5, maxY: el.y + ly + line.lineHeight / 2 + 5 });
+    if (!line.content.trim()) continue;
     const align = list || line.type === "quote" ? "left" : el.textAlign || "left";
     ctx.textAlign = align;
-    ctx.textBaseline = "alphabetic";
-    const baseline = lineBoxMetrics(ctx, line.fontSize, LINE_HEIGHT).baseline;
     const metrics = ctx.measureText(line.content);
     if (![metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent].every(Number.isFinite)) { ctx.restore(); return null; }
-    const anchor = list ? indent + 22 : line.type === "quote" ? 14 : align === "center" ? el.width / 2 : align === "right" ? el.width : indent;
+    const anchor = list ? listAnchor : line.type === "quote" ? 14 : align === "center" ? el.width / 2 : align === "right" ? el.width : indent;
     const textY = ly + (line.type === "quote" ? 1 : 0);
     let bottom = textY + baseline + metrics.actualBoundingBoxDescent;
     let left = anchor - metrics.actualBoundingBoxLeft, right = anchor + metrics.actualBoundingBoxRight;
@@ -1329,20 +1388,21 @@ function drawVariableInk(ctx: CanvasRenderingContext2D, pts: { x: number; y: num
 }
 
 
-function drawStyledText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, formatting: TextFormatting & {text?:string; fontFamily?:FontFamily}, sourceOffset=0) {
-  if(formatting.textRanges?.length){
+function drawStyledText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, formatting: TextFormatting & {text?:string; fontFamily?:FontFamily}, sourceOffset=0): number {
+  if(text && formatting.textRanges?.length){
     const glyphs=Array.from(text);let index=sourceOffset;
     const parts=glyphs.map(char=>{const style=rangeStyleAt(formatting.textRanges,index);index+=char.length;return {char,style};});
     ctx.save();const align=ctx.textAlign;
     const measure=(part:typeof parts[number])=>{setFont(ctx,part.style.fontSize||size,part.style.fontFamily||formatting.fontFamily||"sans",(part.style.bold??formatting.bold)?700:500,part.style.italic??formatting.italic);return ctx.measureText(part.char).width;};
     const widths=parts.map(measure),baseline=parts.reduce((max,part)=>{measure(part);return Math.max(max,lineBoxMetrics(ctx,part.style.fontSize||size,LINE_HEIGHT).baseline);},0),width=widths.reduce((a,b)=>a+b,0);let left=align==="center"?x-width/2:align==="right"?x-width:x;ctx.textAlign="left";
-    parts.forEach((part,i)=>{ctx.save();measure(part);if(part.style.color)ctx.fillStyle=part.style.color;drawStyledText(ctx,part.char,left,y+baseline-lineBoxMetrics(ctx,part.style.fontSize||size,LINE_HEIGHT).baseline,part.style.fontSize||size,{...formatting,...part.style,textRanges:undefined});ctx.restore();left+=widths[i];});ctx.restore();return;
+    parts.forEach((part,i)=>{ctx.save();measure(part);if(part.style.color)ctx.fillStyle=part.style.color;drawStyledText(ctx,part.char,left,y+baseline-lineBoxMetrics(ctx,part.style.fontSize||size,LINE_HEIGHT).baseline,part.style.fontSize||size,{...formatting,...part.style,textRanges:undefined});ctx.restore();left+=widths[i];});ctx.restore();return y + baseline;
   }
+  const baseline = y + lineBoxMetrics(ctx, size, LINE_HEIGHT).baseline;
   ctx.save();
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(text, x, y + lineBoxMetrics(ctx, size, LINE_HEIGHT).baseline);
+  ctx.fillText(text, x, baseline);
   ctx.restore();
-  if (!text || (!formatting.underline && !formatting.strikethrough)) return;
+  if (!text || (!formatting.underline && !formatting.strikethrough)) return baseline;
   const width = ctx.measureText(text).width;
   const left = ctx.textAlign === "center" ? x - width / 2 : ctx.textAlign === "right" ? x - width : x;
   ctx.save(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = Math.max(1, size / 16); ctx.setLineDash([]);
@@ -1351,6 +1411,7 @@ function drawStyledText(ctx: CanvasRenderingContext2D, text: string, x: number, 
     ctx.beginPath(); ctx.moveTo(left, y + offset); ctx.lineTo(left + width, y + offset); ctx.stroke();
   }
   ctx.restore();
+  return baseline;
 }
 
 function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?: Point) {
@@ -1453,9 +1514,10 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
     }
 
     const indentX = x + line.indentLevel * 18;
+    const listTextX = indentX + (line.listTextOffset ?? 0);
 
     if (line.type === "todo-unchecked" || line.type === "todo-checked") {
-      const boxSize = 14;
+      const boxSize = CHECKBOX_SIZE;
       const boxY = ly + (line.lineHeight - boxSize) / 2;
       ctx.save();
       if (line.type === "todo-checked") {
@@ -1485,31 +1547,27 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
       ctx.restore();
 
       // Text with optional strikethrough
-      const textX = indentX + 22;
-      if (line.type === "todo-checked") {
-        ctx.save();
-        ctx.fillStyle = color;
-        drawStyledText(ctx, line.content, textX, ly, line.fontSize, el, line.sourceOffset);
-        const tw = ctx.measureText(line.content).width;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(textX, ly + line.lineHeight / 2);
-        ctx.lineTo(textX + tw, ly + line.lineHeight / 2);
-        ctx.stroke();
-        ctx.restore();
-      } else {
-        drawStyledText(ctx, line.content, textX, ly, line.fontSize, el, line.sourceOffset);
-      }
+      const textX = listTextX;
+      drawStyledText(ctx, line.content, textX, ly, line.fontSize, line.isStrikethrough ? { ...el, strikethrough: true } : el, line.sourceOffset);
       continue;
     }
 
-    if (line.type.startsWith("bullet-") || line.type === "number") {
+    if (line.type === "number") {
+      const baseline = drawStyledText(ctx, line.content, listTextX, ly, line.fontSize, el, line.sourceOffset);
+      ctx.save();
+      setFont(ctx, listNumberFontSize(line.fontSize), fontFamily, 600);
+      ctx.textAlign = "right";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(line.prefix || "1.", listTextX - LIST_MARKER_GAP, baseline);
+      ctx.restore();
+      continue;
+    }
+
+    if (line.type.startsWith("bullet-")) {
       const bx = indentX + 7;
       const by = ly + line.lineHeight / 2;
       ctx.save();
-      ctx.fillStyle = stroke || "#FFFFFF";
-      ctx.strokeStyle = stroke || "#FFFFFF";
+      ctx.strokeStyle = color;
 
       switch (line.type) {
         case "bullet-disc":
@@ -1550,17 +1608,15 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
           ctx.closePath();
           ctx.fill();
           break;
-        case "number":
-          setFont(ctx, Math.max(10, line.fontSize - 1), fontFamily, 600);
-          ctx.fillStyle = "#A1A1AA";
-          ctx.textAlign = "right";
-          ctx.fillText(line.prefix || "1.", indentX + 16, ly + 1);
-          break;
       }
       ctx.restore();
 
-      const textX = indentX + 22;
-      drawStyledText(ctx, line.content, textX, ly, line.fontSize, el, line.sourceOffset);
+      drawStyledText(ctx, line.content, listTextX, ly, line.fontSize, el, line.sourceOffset);
+      continue;
+    }
+
+    if (line.listTextOffset !== undefined) {
+      drawStyledText(ctx, line.content, listTextX, ly, line.fontSize, line.isStrikethrough ? { ...el, strikethrough: true } : el, line.sourceOffset);
       continue;
     }
 
@@ -1575,17 +1631,20 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
 
 export function getCheckboxAtPoint(
   el: CanvasElement,
-  pt: Point
+  pt: Point,
+  ctx: CanvasRenderingContext2D | null = null
 ): { lineIndex: number; newChecked: boolean; newText: string } | null {
-  if (el.type !== "text") return null;
-  const layout = layoutDocument(null, el.text, el.fontSize, el.fontFamily, el);
+  if (el.type !== "text" || el.isCodeCard || el.attachment || !el.text.includes("[")) return null;
+  ctx?.save();
+  const layout = layoutDocument(ctx, el.text, el.fontSize, el.fontFamily, el);
+  ctx?.restore();
   const tol = 6;
   const rawLines = el.text.split("\n");
 
   for (let i = 0; i < layout.lines.length; i++) {
     const line = layout.lines[i];
     if (line.type === "todo-unchecked" || line.type === "todo-checked") {
-      const boxSize = 16;
+      const boxSize = CHECKBOX_SIZE;
       const boxX = el.x + line.indentLevel * 18;
       const boxY = el.y + line.yOffset + (line.lineHeight - boxSize) / 2;
 
