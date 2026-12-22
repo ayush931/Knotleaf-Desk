@@ -36,6 +36,15 @@ test('creator host access and co-host moderation are verified by the server and 
   send(co,'promote',another.welcome.id);await wait(()=>co.messages.some(m=>m.type==='error'&&m.message.includes('Only the host')));
   send(co,'mute',host.welcome.id);await wait(()=>co.messages.some(m=>m.type==='error'&&m.message.includes('cannot manage')));expect(host.messages.some(m=>m.type==='moderation')).toBe(false);
   another.socket.send(JSON.stringify({type:'media',mic:true}));send(co,'mute',another.welcome.id);await wait(()=>another.messages.some(m=>m.type==='moderation'&&m.action==='mute'));expect(outsider.messages.some(m=>m.type==='moderation')).toBe(false);
+  const moderated=(client,action)=>client.messages.filter(m=>m.type==='moderation'&&m.action===action),errors=client=>client.messages.filter(m=>m.type==='error').length;
+  another.socket.send(JSON.stringify({type:'media',camera:true}));await wait(()=>host.messages.some(m=>m.type==='media'&&m.id===another.welcome.id&&m.media.camera));
+  let refused=errors(guest);for(const action of ['stop-camera','ask-mic','ask-camera'])send(guest,action,another.welcome.id);await wait(()=>errors(guest)===refused+3);
+  refused=errors(co);for(const action of ['stop-camera','ask-mic','ask-camera'])send(co,action,host.welcome.id);await wait(()=>errors(co)===refused+3);
+  send(host,'promote',guest.welcome.id);await wait(()=>guest.messages.some(m=>m.type==='role'&&m.id===guest.welcome.id));send(co,'stop-camera',guest.welcome.id);await wait(()=>errors(co)===refused+4);send(host,'demote',guest.welcome.id);
+  expect(moderated(host,'stop-camera')).toHaveLength(0);expect(moderated(guest,'stop-camera')).toHaveLength(0);
+  send(co,'ask-camera',another.welcome.id);send(co,'stop-camera',another.welcome.id);await wait(()=>moderated(another,'stop-camera').length===1);
+  expect(moderated(another,'ask-camera')).toHaveLength(0);expect(host.messages.filter(m=>m.type==='media'&&m.id===another.welcome.id).at(-1).media.camera).toBe(false);
+  send(host,'ask-camera',another.welcome.id);send(co,'ask-mic',another.welcome.id);await wait(()=>moderated(another,'ask-mic').length===1);expect(moderated(another,'ask-camera')[0].by).toBe('Creator');expect(moderated(guest,'ask-camera')).toHaveLength(0);
   send(host,'demote',co.welcome.id);await wait(()=>co.messages.some(m=>m.type==='role'&&m.role==='participant'));const before=co.messages.filter(m=>m.type==='error').length;send(co,'mute',guest.welcome.id);await wait(()=>co.messages.filter(m=>m.type==='error').length>before);
   send(host,'remove',guest.welcome.id);await wait(()=>host.messages.some(m=>m.type==='left'&&m.id===guest.welcome.id));expect(guest.messages.some(m=>m.type==='moderation'&&m.action==='remove')).toBe(true);
   expect(JSON.stringify(co.messages)).not.toContain(room.hostToken);
@@ -53,8 +62,8 @@ test('temporary signaling loss resumes the same slot and role without duplicate 
   guest.socket.terminate();await new Promise(resolve=>setTimeout(resolve,20));expect(host.messages.some(message=>message.type==='left')).toBe(false);
   const resumed=await join('Guest',{resumeToken:guest.welcome.resumeToken});expect(resumed.welcome.id).toBe(guest.welcome.id);expect(resumed.welcome.role).toBe('cohost');expect(host.messages.filter(message=>message.type==='joined')).toHaveLength(joins);
   expect(JSON.stringify(host.messages)).not.toContain(guest.welcome.resumeToken);
-  resumed.socket.terminate();await new Promise(resolve=>setTimeout(resolve,20));host.socket.send(JSON.stringify({type:'moderate',action:'mute',target:resumed.welcome.id}));await new Promise(resolve=>setTimeout(resolve,20));
-  const muted=await join('Guest',{resumeToken:guest.welcome.resumeToken});expect(muted.welcome.muted).toBe(true);
+  resumed.socket.terminate();await new Promise(resolve=>setTimeout(resolve,20));host.socket.send(JSON.stringify({type:'moderate',action:'mute',target:resumed.welcome.id}));host.socket.send(JSON.stringify({type:'moderate',action:'stop-camera',target:resumed.welcome.id}));await new Promise(resolve=>setTimeout(resolve,20));
+  const muted=await join('Guest',{resumeToken:guest.welcome.resumeToken});expect(muted.welcome.muted).toBe(true);expect(muted.welcome.cameraOff).toBe(true);
   muted.socket.send(JSON.stringify({type:'leave'}));await wait(()=>host.messages.some(message=>message.type==='left'&&message.id===guest.welcome.id));
   const next=await join('Next');host.socket.send(JSON.stringify({type:'moderate',action:'remove',target:next.welcome.id}));await wait(()=>host.messages.some(message=>message.type==='left'&&message.id===next.welcome.id));
   const removed=new WebSocket(`ws://127.0.0.1:${server.address().port}/classroom/${roomId}`,undefined,{headers:{Origin:'https://desk.example'}});clients.push(removed);await new Promise(resolve=>removed.once('open',resolve));removed.send(JSON.stringify({type:'join',name:'Next',resume:true,resumeToken:next.welcome.resumeToken}));expect(await new Promise(resolve=>removed.once('close',code=>resolve(code)))).toBe(4003);

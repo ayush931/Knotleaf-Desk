@@ -30,6 +30,7 @@ import {
 import { ClassroomAudioSource } from "./ClassroomAudioSource";
 import { getRoomHostAccess } from "@/lib/roomAccess";
 import { CallParticipants, type CallParticipant } from "./CallParticipants";
+import { CallMediaRequests } from "./CallMediaRequests";
 import { useCallSpeaking } from "./useCallSpeaking";
 import { RoomJoinForm } from "./RoomJoinForm";
 import { RoomChat } from "./RoomChat";
@@ -239,6 +240,8 @@ export function Classroom({
           action === "change-screen",
           shareTabAudio,
         );
+      else if (action === "accept-mic" || action === "accept-camera")
+        await client.current?.turnOn(action === "accept-mic" ? "mic" : "camera");
       else await client.current?.toggle(action as "mic" | "camera");
     } catch (error) {
       if (
@@ -370,6 +373,7 @@ export function Classroom({
           name: name || "You",
           role: state.role || "participant",
           mic: state.media.mic,
+          camera: state.media.camera,
           speaking: !!speaking[state.id || "self"],
           self: true,
         },
@@ -378,6 +382,7 @@ export function Classroom({
           name: peer.name,
           role: peer.role || "participant",
           mic: peer.media.mic,
+          camera: peer.media.camera,
           speaking: !!speaking[peer.id],
         })),
       ]
@@ -416,6 +421,15 @@ export function Classroom({
           <span className="h-1.5 w-1.5 rounded-full bg-neutral-400" />
         )}
       </button>
+      {connected && (state.requests.mic || state.requests.camera) && (
+        <CallMediaRequests
+          requests={state.requests}
+          busy={!!busy}
+          error={error}
+          onAccept={(kind) => void act(`accept-${kind}`)}
+          onDecline={(kind) => client.current?.declineRequest(kind)}
+        />
+      )}
       {typeof document !== "undefined" &&
         createPortal(
           <aside

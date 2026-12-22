@@ -1,7 +1,10 @@
 import { microphoneAudioConstraints, screenCaptureOptions } from "./callAudio";
 export type CallRole = "host" | "cohost" | "participant";
 export type ModerationAction =
-  "promote" | "demote" | "mute" | "remove" | "mute-all";
+  | "promote" | "demote" | "mute" | "remove" | "mute-all"
+  | "stop-camera" | "ask-mic" | "ask-camera";
+/** Who asked for each device to be turned on. Nothing starts until the participant accepts. */
+export type MediaRequests = { mic?: string; camera?: string };
 export interface ClassMedia {
   mic: boolean;
   camera: boolean;
@@ -22,6 +25,7 @@ export interface ClassState {
   id: string;
   role: CallRole;
   notice: string;
+  requests: MediaRequests;
   microphone: MediaStream | null;
   microphoneId: string;
   microphoneLabel: string;
@@ -84,10 +88,12 @@ export class ClassroomSession {
   private tracks: (MediaStreamTrack | null)[] = [null, null, null, null];
   private pending = new Set<string>();
   private micGeneration = 0;
+  private cameraGeneration = 0;
   private state: ClassState = {
     id: "",
     role: "participant",
     notice: "",
+    requests: {},
     microphone: null,
     microphoneId: "",
     microphoneLabel: "",
@@ -141,6 +147,7 @@ export class ClassroomSession {
       this.onState?.({
         ...this.state,
         media: { ...this.state.media },
+        requests: { ...this.state.requests },
         peers: [...this.peers.values()].map((p) => ({
           ...p.view,
           media: { ...p.view.media },
@@ -176,6 +183,7 @@ export class ClassroomSession {
       }[])
         this.addPeer(peer);
       if(message.muted===true&&this.state.media.mic)void this.muteFromHost('Host');
+      if(message.cameraOff===true&&this.state.media.camera)void this.stopCameraFromHost('Host');
       this.publishMedia();
       for(const peer of this.peers.values()){
         if(peer.pc.signalingState==='have-local-offer'&&peer.pc.localDescription)this.send({type:'signal',to:peer.view.id,description:peer.pc.localDescription.toJSON()});
@@ -214,7 +222,14 @@ export class ClassroomSession {
     } else if (message.type === "moderation") {
       if (message.action === "mute")
         void this.muteFromHost(String(message.by || "Host"));
-      else if (message.action === "remove") {
+      else if (message.action === "stop-camera")
+        void this.stopCameraFromHost(String(message.by || "Host"));
+      else if (message.action === "ask-mic" || message.action === "ask-camera") {
+        const kind = message.action === "ask-mic" ? "mic" : "camera";
+        if (this.state.media[kind]) return;
+        this.state.requests[kind] = String(message.by || "Host");
+        this.emit();
+      } else if (message.action === "remove") {
         this.onError?.("You were removed from this call by a host or co-host.");
         // Reverse proxies may delay the socket's closing handshake. Release devices now.
         this.terminal=true;clearTimeout(this.retryTimer);clearTimeout(this.connectTimer);
@@ -413,8 +428,29 @@ export class ClassroomSession {
     if (this.state.status === "connected")
       this.send({ type: "moderate", action, target });
   }
+  /** Accepts a request. Unlike toggle, it never turns off a device that is already on. */
+  async turnOn(kind: "mic" | "camera") {
+    if (this.tracks[kind === "mic" ? 0 : 1]) this.declineRequest(kind);
+    else await this.toggle(kind);
+  }
+  declineRequest(kind: "mic" | "camera") {
+    delete this.state.requests[kind];
+    this.emit();
+  }
+  private async stopCameraFromHost(name: string) {
+    ++this.cameraGeneration;
+    delete this.state.requests.camera;
+    this.tracks[1]?.stop();
+    // Before awaiting, so a reconnect cannot republish the camera as on.
+    this.state.media.camera = false;
+    this.state.camera = null;
+    this.state.notice = `Camera turned off by ${name}. You can turn it on again.`;
+    await this.replace(1, null);
+    if (!this.closed) this.publishMedia();
+  }
   private async muteFromHost(name: string) {
     ++this.micGeneration;
+    delete this.state.requests.mic;
     this.tracks[0]?.stop();
     this.state.media.mic=false;
     await this.replace(0, null);
@@ -427,6 +463,8 @@ export class ClassroomSession {
     this.publishMedia();
   }
   private publishMedia() {
+    if (this.state.media.mic) delete this.state.requests.mic;
+    if (this.state.media.camera) delete this.state.requests.camera;
     this.send({ type: "media", ...this.state.media });
     this.emit();
   }
@@ -570,8 +608,9 @@ export class ClassroomSession {
       this.pending.has(kind)
     )
       return;
-    const generation = this.micGeneration;
-    if (kind === "mic") this.state.notice = "";
+    const current = () => kind === "mic" ? this.micGeneration : this.cameraGeneration;
+    const generation = current();
+    this.state.notice = "";
     this.pending.add(kind);
     const index = kind === "mic" ? 0 : 1;
     try {
@@ -601,7 +640,7 @@ export class ClassroomSession {
         if (
           this.closed ||
           !["connected","reconnecting"].includes(this.state.status) ||
-          (kind === "mic" && generation !== this.micGeneration)
+          generation !== current()
         ) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -611,7 +650,7 @@ export class ClassroomSession {
         if (
           this.closed ||
           !["connected","reconnecting"].includes(this.state.status) ||
-          (kind === "mic" && generation !== this.micGeneration)
+          generation !== current()
         ) {
           track.stop();
           return;
