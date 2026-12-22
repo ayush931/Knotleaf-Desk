@@ -149,3 +149,23 @@ test('blur and a hidden window never end the call; returning online resumes with
  sockets[0].readyState=3;sockets[0].onclose({code:1006});lifecycle.dispatchEvent(new Event('online'));expect(sockets).toHaveLength(2);session.close();
  lifecycle.dispatchEvent(new Event('focus'));expect(sockets).toHaveLength(2);
 }));
+
+test('a host can stop a camera at once, even while it is still starting, and a reconnect does not republish it',async()=>mocked(async({sockets,pcs,tracks,track})=>{
+ const session=new ClassroomSession('ws://localhost/classroom/room','Guest');let state;session.onState=next=>state=next;const socket=sockets[0],welcome={type:'welcome',id:'a',peers:[{id:'b',name:'Host',media:{mic:false,camera:false,screen:false}}],iceServers:[],maxParticipants:8};
+ socket.receive(welcome);await session.toggle('camera');expect(pcs[0].transceivers[1].sender.track).toBe(tracks[0]);
+ socket.receive({type:'moderation',action:'stop-camera',by:'Alice'});await until(()=>state.media.camera===false);expect(pcs[0].transceivers[1].sender.track).toBe(null);
+ expect(tracks[0].stopped).toBe(true);expect(state.media.camera).toBe(false);expect(state.camera).toBe(null);expect(state.notice).toContain('Alice');expect(socket.sent.at(-1)).toEqual({type:'media',mic:false,camera:false,screen:false});
+ const capture=navigator.mediaDevices.getUserMedia;let finish;navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>finish=resolve);const starting=session.toggle('camera');socket.receive({type:'moderation',action:'stop-camera',by:'Alice'});
+ const late=track('video');finish({getTracks:()=>[late]});await starting;expect(late.stopped).toBe(true);expect(state.media.camera).toBe(false);
+ navigator.mediaDevices.getUserMedia=capture;await session.toggle('camera');expect(state.media.camera).toBe(true);expect(state.notice).toBe('');const before=socket.sent.length;
+ socket.receive({...welcome,cameraOff:true});await until(()=>state.media.camera===false);expect(socket.sent.slice(before).some(message=>message.type==='media'&&message.camera)).toBe(false);session.close();
+}));
+test('a request to turn on a device never captures until accepted, and accepting never turns a device off',async()=>mocked(async({sockets,tracks})=>{
+ const session=new ClassroomSession('ws://localhost/classroom/room','Guest');let state;session.onState=next=>state=next;const socket=sockets[0],ask=action=>socket.receive({type:'moderation',action,by:'Alice'});
+ socket.receive({type:'welcome',id:'a',peers:[],iceServers:[],maxParticipants:8});ask('ask-mic');ask('ask-camera');await new Promise(resolve=>setTimeout(resolve,10));
+ expect(tracks).toHaveLength(0);expect(state.requests).toEqual({mic:'Alice',camera:'Alice'});
+ session.declineRequest('mic');expect(state.requests).toEqual({camera:'Alice'});expect(tracks).toHaveLength(0);
+ await session.turnOn('camera');expect(state.media.camera).toBe(true);expect(state.requests).toEqual({});await session.turnOn('camera');expect(state.media.camera).toBe(true);expect(tracks[0].stopped).toBe(false);
+ ask('ask-mic');navigator.mediaDevices.getUserMedia=async()=>{throw new Error('Permission denied');};await expect(session.turnOn('mic')).rejects.toThrow('Permission denied');expect(state.requests).toEqual({mic:'Alice'});
+ socket.receive({type:'moderation',action:'mute',by:'Alice'});await until(()=>!state.requests.mic);session.close();
+}));

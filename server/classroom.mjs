@@ -183,6 +183,7 @@ export function attachClassroomServer(
             type: "welcome",
             resumeToken:peer.resumeToken,
             muted:peer.muted===true,
+            cameraOff:peer.cameraOff===true,
             id,
             role,
             peers: [...room.values()].filter(peer=>peer.id!==id).map(({ id, name, media, role }) => ({
@@ -240,6 +241,12 @@ export function attachClassroomServer(
               media: target.media,
             });
           };
+          const stopCamera = (target) => {
+            target.media = { ...target.media, camera: false };
+            target.cameraOff = true;
+            send(target.socket, { type: "moderation", action: "stop-camera", by: actor.name });
+            broadcast(room, { type: "media", id: target.id, media: target.media });
+          };
           if (action === "mute-all") {
             for (const target of room.values())
               if (canManage(target)) mute(target);
@@ -264,6 +271,16 @@ export function attachClassroomServer(
             target.role = action === "promote" ? "cohost" : "participant";
             broadcast(room, { type: "role", id: target.id, role: target.role });
           } else if (action === "mute") mute(target);
+          else if (action === "stop-camera") stopCamera(target);
+          else if (action === "ask-mic" || action === "ask-camera") {
+            // Only the participant can start their own capture, so this is a request, not a command.
+            if (target.media[action === "ask-mic" ? "mic" : "camera"]) return;
+            if (target.socket.readyState !== 1) {
+              send(ws, { type: "error", message: `${target.name} is reconnecting. Ask again shortly.` });
+              return;
+            }
+            send(target.socket, { type: "moderation", action, by: actor.name });
+          }
           else if (action === "remove") {
             if(target.resumeToken)revoked.set(target.resumeToken,{roomId,expiresAt:Number.isFinite(expires)?expires:Date.now()+86400000});
             clearTimeout(target.disconnectTimer);
@@ -313,6 +330,7 @@ export function attachClassroomServer(
           };
           room.get(id).media = media;
           if(media.mic)room.get(id).muted=false;
+          if(media.camera)room.get(id).cameraOff=false;
           broadcast(room, { type: "media", id, media }, id);
         } else if (
           message.type === "chat" &&

@@ -15,7 +15,7 @@ import {Classroom} from '../components/Classroom.tsx';
 let browser,root,createRoot;const previous=new Map();
 beforeAll(async()=>{
  browser=new Window({url:'https://desk.example/'});
- const values={window:browser,document:browser.document,navigator:browser.navigator,HTMLElement:browser.HTMLElement,Node:browser.Node,Event:browser.Event,MouseEvent:browser.MouseEvent,KeyboardEvent:browser.KeyboardEvent,requestAnimationFrame:browser.requestAnimationFrame.bind(browser),cancelAnimationFrame:browser.cancelAnimationFrame.bind(browser),IS_REACT_ACT_ENVIRONMENT:true};
+ const values={window:browser,document:browser.document,navigator:browser.navigator,HTMLElement:browser.HTMLElement,Node:browser.Node,MutationObserver:browser.MutationObserver,Event:browser.Event,MouseEvent:browser.MouseEvent,KeyboardEvent:browser.KeyboardEvent,requestAnimationFrame:browser.requestAnimationFrame.bind(browser),cancelAnimationFrame:browser.cancelAnimationFrame.bind(browser),IS_REACT_ACT_ENVIRONMENT:true};
  for(const [key,value]of Object.entries(values)){previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});}
  ({createRoot}=await import('react-dom/client'));
 });
@@ -197,6 +197,10 @@ test('participant strips show speaking, microphone and roles with host-only co-h
  const people=[{id:'host',name:'Alice',role:'host',mic:true,speaking:true,self:true},{id:'guest',name:'Bob',role:'participant',mic:false,speaking:false}];let action;
  await act(async()=>root.render(React.createElement(CallParticipants,{people,role:'host',onModerate:(...args)=>action=args})));
  expect(document.querySelector('[data-participant="host"]').getAttribute('aria-label')).toContain('speaking');expect(document.querySelector('[data-participant="guest"]').getAttribute('aria-label')).toContain('microphone off');
+ const control=label=>document.querySelector(`[data-participant="guest"] button[aria-label="${label}"]`);
+ await act(async()=>control('Ask to unmute Bob').click());expect(action).toEqual(['ask-mic','guest']);await act(async()=>control('Ask for camera from Bob').click());expect(action).toEqual(['ask-camera','guest']);expect(document.querySelector('[data-participant="guest"] [role="status"]').textContent).toBe('Asked Bob to turn on their camera.');
+ await act(async()=>root.render(React.createElement(CallParticipants,{people:[people[0],{...people[1],mic:true,camera:true}],role:'host',onModerate:(...args)=>action=args})));
+ await act(async()=>control('Mute Bob').click());expect(action).toEqual(['mute','guest']);await act(async()=>control('Turn off camera for Bob').click());expect(action).toEqual(['stop-camera','guest']);
  await act(async()=>button('Make co-host').click());expect(action).toEqual(['promote','guest']);
  await act(async()=>button('Remove from call').click());expect(action).toEqual(['promote','guest']);const confirmation=document.querySelector('dialog[open]');expect(confirmation.textContent).toContain('Bob');expect(confirmation.textContent).toContain('rejoin');await act(async()=>[...confirmation.querySelectorAll('button')].find(b=>b.textContent==='Remove from call').click());expect(action).toEqual(['remove','guest']);
  await act(async()=>root.render(React.createElement(CallParticipants,{people,role:'participant',onModerate(){}})));expect(button('Make co-host')).toBeUndefined();expect(document.querySelector('summary')).toBe(null);
@@ -232,6 +236,11 @@ test('joined call shows the total count, preserves controls while reconnecting, 
   await act(async()=>button('Join call').click());expect(sockets).toHaveLength(1);
   await act(async()=>sockets[0].receive({type:'welcome',id:'z',peers:[],iceServers:[],maxParticipants:8}));
   expect(captures.some(options=>options.audio)).toBe(true);expect(captures.some(options=>options.video)).toBe(true);expect(panel().querySelector('[aria-label="Total participants"]').textContent).toContain('1 participants');
+  await act(async()=>sockets[0].receive({type:'moderation',action:'stop-camera',by:'Alice'}));const starts=captures.length;
+  await act(async()=>document.querySelector('[aria-label="Minimize live call"]').click());expect(panel().classList.contains('hidden')).toBe(true);
+  await act(async()=>sockets[0].receive({type:'moderation',action:'ask-camera',by:'Alice'}));const prompt=()=>document.querySelector('[aria-label="Requests from the host"]');
+  expect(prompt().closest('aside')).toBe(null);expect(prompt().textContent).toContain('Alice asked you to turn on your camera.');expect(captures).toHaveLength(starts);
+  await act(async()=>[...prompt().querySelectorAll('button')].find(item=>item.textContent==='Turn on camera').click());expect(captures).toHaveLength(starts+1);expect(prompt()).toBe(null);await act(async()=>trigger().click());
   await act(async()=>sockets[0].receive({type:'joined',peer:{id:'a',name:'Guest',media:{mic:false,camera:false,screen:false}}}));expect(panel().querySelector('[aria-label="Total participants"]').textContent).toContain('2 participants');
   await render({roomId,roomChat:{...chat,messages:[{id:'incoming',author:2,name:'Guest',text:'Hello',at:Date.now()}]}},'classroom=1');expect(notifications).toEqual(['join','chat']);
   await render({roomId,roomChat:{...chat,messages:[{id:'incoming',author:2,name:'Guest',text:'Hello',at:Date.now()},{id:'own',author:1,name:'Teacher',text:'My reply',at:Date.now()}]}},'classroom=1');expect(notifications).toEqual(['join','chat']);
