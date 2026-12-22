@@ -65,3 +65,14 @@ test('ordered lists auto-renumber on Enter, nested outdent, Tab, and Shift+Tab',
  expect(untabbed.text).toBe(list);
  expect(untabbed.start).toBe(12);
 });
+
+test('parenthesis numbering continues, nests, renumbers and exits like dotted numbering',()=>{
+ const at=(text,command='enter',caret=text.length)=>textEdit(text,caret,caret,command);
+ expect(at('1) First').text).toBe('1) First\n2) ');
+ expect(at('1) First\n2) ').text).toBe('1) First\n');
+ expect(at('1) First\n2) Second','enter',8).text).toBe('1) First\n2) \n3) Second');
+ expect(at('1) First\n2) Second','indent').text).toBe('1) First\n  1) Second');
+ expect(at('1) First\n  1) Sub\n  2) ').text).toBe('1) First\n  1) Sub\n2) ');
+ // Ordinary prose that only looks similar is left alone.
+ expect(at('(1) First').text).toBe('(1) First\n');expect(at('1)First').text).toBe('1)First\n');
+});

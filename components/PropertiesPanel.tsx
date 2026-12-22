@@ -301,7 +301,7 @@ export function PropertiesPanel({
     const lines = textEl.text.split("\n");
     const updated = lines.map((line, idx) => {
       const stripped = line.replace(
-        /^(\s*)(#+\s+|>\s*|(\-\s*|\*\s*)?\[[ xX]\]\s+|(\u2022|\u25CB|\u25AA|\u25A0|\u25C6|\u25C7|\u2013|\u2192|\->|\u25B8|\-|\*|o|\(\))\s+|\d+\.\s+)/,
+        /^(\s*)(#+\s+|>\s*|(\-\s*|\*\s*)?\[[ xX]\]\s+|(\u2022|\u25CB|\u25AA|\u25A0|\u25C6|\u25C7|\u2013|\u2192|\->|\u25B8|\-|\*|o|\(\))\s+|\d+[.)]\s+)/,
         "$1"
       );
       if (variant === "clear") return stripped;

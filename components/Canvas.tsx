@@ -853,10 +853,10 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
     }
 
     const lines = block.split("\n");
-    const stripPattern = /^([ \t]*)(?:#+\s+|>\s*|(?:[-*+]\s*)?\[\s*[xX]?\s*\]\s+|(?:--|->|[•○▪■◆◇–→▸]|\d+\.|[-*+])\s+)/;
+    const stripPattern = /^([ \t]*)(?:#+\s+|>\s*|(?:[-*+]\s*)?\[\s*[xX]?\s*\]\s+|(?:--|->|[•○▪■◆◇–→▸]|\d+[.)]|[-*+])\s+)/;
     const isOrdered = prefix === "1.";
     const allHavePrefix = isOrdered
-      ? lines.every(line => /^[ \t]*\d+\.\s+/.test(line))
+      ? lines.every(line => /^[ \t]*\d+[.)]\s+/.test(line))
       : lines.every(line => line.trimStart().startsWith(`${prefix} `));
 
     const updatedLines = lines.map((line, index) => {

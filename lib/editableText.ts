@@ -30,8 +30,8 @@ export function editableText(root: Node, prefix = false): string {
 export interface TextChange {start:number;end:number;text:string}
 export interface TextEdit { text:string;start:number;end:number;changes?:TextChange[] }
 
-const LIST_MARKER = /^([ \t]*)((?:[-*+]\s+)?\[\s*[xX]?\s*\]|(\d+)\.|(?:--|->|[•○▪■◆◇–→▸*\-+]))(\s+)/;
-const ORDERED_LINE = /^([ \t]*)(\d+)(\.\s+)/;
+const LIST_MARKER = /^([ \t]*)((?:[-*+]\s+)?\[\s*[xX]?\s*\]|(\d+)[.)]|(?:--|->|[•○▪■◆◇–→▸*\-+]))(\s+)/;
+const ORDERED_LINE = /^([ \t]*)(\d+)([.)]\s+)/;
 
 export function indentWidth(indent: string): number {
  let width = 0;
@@ -165,7 +165,7 @@ export function textEdit(text:string,start:number,end:number,command:'enter'|'in
      const nextIndent = outdentPrefix(indent);
      const nextWidth = indentWidth(nextIndent);
      const normalizedMarker = orderedNum
-      ? '1.'
+      ? `1${marker.slice(-1)}`
       : marker.includes('[')
        ? marker.replace(/\[\s*[xX]?\s*\]/, '[ ]')
        : marker;
@@ -189,7 +189,7 @@ export function textEdit(text:string,start:number,end:number,command:'enter'|'in
 
    // Continue list item.
    const nextMarker = orderedNum
-    ? `${Number(orderedNum) + 1}. `
+    ? `${Number(orderedNum) + 1}${marker.slice(-1)} `
     : marker.includes('[')
      ? `${marker.replace(/\[\s*[xX]?\s*\]/, '[ ]')} `
      : `${marker} `;
