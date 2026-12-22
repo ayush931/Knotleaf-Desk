@@ -326,7 +326,8 @@ export interface DocumentLayout {
 }
 
 const ORDERED_LIST_PREFIX = /^(\d+\.)\s+/;
-const LIST_TEXT_OFFSET = 22;
+const BULLET_TEXT_OFFSET = 14;
+const TODO_TEXT_OFFSET = 20;
 const LIST_MARKER_GAP = 6;
 const CHECKBOX_SIZE = 14;
 
@@ -364,7 +365,7 @@ export function layoutDocument(
     const level = documentIndent(rawLines[index]);
     const metrics = ctx?.measureText(prefix);
     const width = Math.max(metrics?.width ?? prefix.length * markerSize * 0.6, metrics?.actualBoundingBoxLeft || 0);
-    numberOffsets.set(level, Math.max(numberOffsets.get(level) ?? LIST_TEXT_OFFSET, Math.ceil(width) + LIST_MARKER_GAP));
+    numberOffsets.set(level, Math.max(numberOffsets.get(level) ?? 0, Math.ceil(width) + LIST_MARKER_GAP));
   });
   if (numberOffsets.size) ctx?.restore();
   const lines: DocLine[] = [];
@@ -487,7 +488,8 @@ export function layoutDocument(
 
     const indentPx = indentLevel * 18;
     const listTextOffset = type === "number" ? numberOffsets.get(indentLevel) :
-      type.startsWith("bullet-") || type.startsWith("todo-") ? LIST_TEXT_OFFSET : undefined;
+      type.startsWith("todo-") ? TODO_TEXT_OFFSET :
+      type.startsWith("bullet-") ? BULLET_TEXT_OFFSET : undefined;
     const gutterPx = listTextOffset ?? (type === "quote" ? 18 : 0);
     const available = Math.max(16,(formatting.width||240)-indentPx-gutterPx);
     const measureContext=ctx||{measureText:(value:string)=>({width:value.length*fontSize*0.6})} as CanvasRenderingContext2D;
@@ -561,8 +563,8 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
         index += char.length;
         const size = style.fontSize || line.fontSize;
         const family = style.fontFamily || el.fontFamily;
-        const weight = (style.bold ?? el.bold) ? 700 : 500;
-        const italic = style.italic ?? el.italic;
+        const weight = style.bold !== undefined ? (style.bold ? 700 : 500) : line.fontWeight;
+        const italic = style.italic ?? line.isItalic;
         return { char, style, size, family, weight, italic };
       });
       const widths = parts.map(part => {
@@ -578,6 +580,12 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
       ctx.textAlign = "left";
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
+        const underline = part.style.underline ?? el.underline;
+        const strike = part.style.strikethrough ?? el.strikethrough ?? line.isStrikethrough;
+        if (!part.char.trim() && !underline && !strike) {
+          left += widths[i];
+          continue;
+        }
         setFont(ctx, part.size, part.family, part.weight, part.italic);
         const metrics = ctx.measureText(part.char);
         if (![metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent].every(Number.isFinite)) { ctx.restore(); return null; }
@@ -585,8 +593,6 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
         let boxLeft = left - metrics.actualBoundingBoxLeft;
         let boxRight = left + metrics.actualBoundingBoxRight;
         let boxBottom = textY + baseline + metrics.actualBoundingBoxDescent;
-        const underline = part.style.underline ?? el.underline;
-        const strike = part.style.strikethrough ?? el.strikethrough ?? line.isStrikethrough;
         if (underline || strike) {
           boxLeft = Math.min(boxLeft, left);
           boxRight = Math.max(boxRight, left + widths[i]);
@@ -614,7 +620,7 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
       const markerY = el.y + ly + baseline;
       boxes.push({ minX: markerX - prefix.actualBoundingBoxLeft, maxX: markerX + prefix.actualBoundingBoxRight, minY: markerY - prefix.actualBoundingBoxAscent, maxY: markerY + prefix.actualBoundingBoxDescent });
     } else if (line.type.startsWith("bullet-")) {
-      const bx = el.x + indent + 7;
+      const bx = el.x + indent + 4;
       const by = el.y + ly + line.lineHeight / 2;
       const [rxL, rxR, ry] =
         line.type === "bullet-circle" ? [3.75, 3.75, 3.75] :
@@ -1621,7 +1627,7 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
     }
 
     if (line.type.startsWith("bullet-")) {
-      const bx = indentX + 7;
+      const bx = indentX + 4;
       const by = ly + line.lineHeight / 2;
       ctx.save();
       ctx.strokeStyle = color;

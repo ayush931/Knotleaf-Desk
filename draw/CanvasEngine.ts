@@ -1041,14 +1041,22 @@ export class CanvasEngine {
   // --- Inline text --------------------------------------------------------------
 
   public commitInlineText(info: InlineTextState, preview = false) {
-    const text = info.text;
+    let text = info.text;
+    // Strip a dangling empty auto-generated list marker on the final line when committing after blur.
+    if (!preview && (info.kind === "new-text" || info.kind === "text")) {
+      const lines = text.split("\n");
+      if (lines.length > 1 && /^[ \t]*(?:(?:[-*+]\s+)?\[\s*[xX]?\s*\]|\d+\.|--|->|[•○▪■◆◇–→▸*\-+])[ \t]+$/.test(lines[lines.length - 1])) {
+        text = lines.slice(0, -1).join("\n");
+      }
+    }
     const trimmed = text.trim();
+    const textRanges = text === info.text ? info.textRanges : editRanges(info.text, text, info.textRanges);
     this.editingId = null;
 
     if (info.kind === "new-text") {
       if (info.replaceLabelId) this.elements = this.elements.map(el => el.id === info.replaceLabelId ? { ...el, label: undefined } : el);
       if (trimmed) {
-        const el = this.makeTextElement(text, info.canvasX, info.canvasY, info.fontSize, info.fontFamily, info.color, info.align, false, info);
+        const el = this.makeTextElement(text, info.canvasX, info.canvasY, info.fontSize, info.fontFamily, info.color, info.align, false, { ...info, textRanges });
         const sized = info.boxWidth ? this.remeasureText({...el,textBox:true,width:info.boxWidth,height:info.boxHeight||el.height}) : el;
         this.elements = [...this.elements, { ...sized, ...(info.containerId && info.containerOffset ? { containerId: info.containerId, containerOffset: info.containerOffset } : {}) }];
         this.selectedIds = new Set([el.id]);
@@ -1071,7 +1079,7 @@ export class CanvasEngine {
               fontFamily: info.fontFamily,
               textAlign: info.align,
               stroke: info.color,
-              textRanges: info.textRanges, bold: !!info.bold, italic: !!info.italic, underline: !!info.underline, strikethrough: !!info.strikethrough,
+              textRanges, bold: !!info.bold, italic: !!info.italic, underline: !!info.underline, strikethrough: !!info.strikethrough,
             })
           );
         } else if (info.kind === "sticky" && el.type === "sticky") {
