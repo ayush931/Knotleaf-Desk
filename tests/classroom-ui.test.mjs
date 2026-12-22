@@ -239,3 +239,7 @@ test('joined call shows the total count, preserves controls while reconnecting, 
   await act(async()=>button('Leave call').click());
  }finally{CallSounds.prototype.play=originalPlay;await act(async()=>root.render(null));if(source)Object.defineProperty(window.HTMLMediaElement.prototype,'srcObject',source);if(media)Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:media});else delete navigator.mediaDevices;for(const [key,value]of saved){if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key];}resetRoomConnectionCache();}
 });
+test('call links state how long they stay active, before and after a room exists',async()=>{
+ await render({onCreateRoom:async()=>{}});await act(async()=>trigger().click());expect(panel().textContent).toContain('Invite links stay active for 365 days');
+ await render({roomId:crypto.randomUUID(),expiresAt:Date.UTC(2027,11,22,14,5)});expect(panel().textContent).toContain('active until 22 December 2027 at 14:05 UTC, 365 days after it was created');
+});
