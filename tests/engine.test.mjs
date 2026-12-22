@@ -1216,16 +1216,23 @@ test('visible text bounds ignore oversized alignment boxes, empty lines and line
 
   // List bounds hug actual bullet/checkbox/number ink, even when inline textRanges are present.
   const bulletBounds = textContentBounds(ctx, { ...el, text: '- Hi', fontSize: 16 });
-  expect(bulletBounds.minX).toBe(104); // bx = 100 + 7, disc radius = 3
+  expect(bulletBounds.minX).toBe(101); // bx = 100 + 4, disc radius = 3
   const emptyBullet = textContentBounds(ctx, { ...el, text: '- ', fontSize: 16 });
-  expect(emptyBullet.minX).toBe(104);
-  expect(emptyBullet.maxX).toBe(110);
+  expect(emptyBullet.minX).toBe(101);
+  expect(emptyBullet.maxX).toBe(107);
   const todoBounds = textContentBounds(ctx, { ...el, text: '- [ ] Task', fontSize: 16 });
   expect(todoBounds.minX).toBeCloseTo(99.3, 2);
   const richList = textContentBounds(ctx, { ...el, text: '1. Bold item', fontSize: 16, textRanges: [{ start: 3, end: 7, style: { bold: true, fontSize: 28 } }] });
   expect(richList).not.toBeNull();
   expect(richList.minX).toBe(100);
   expect(richList.maxX).toBeGreaterThan(200);
+});
+
+test('blurring a list trims a dangling empty auto-generated list item without shifting content', () => {
+  const { engine } = setup([]);
+  engine.commitInlineText({ kind: 'new-text', canvasX: 120, canvasY: 140, text: '1. First\n2. ', fontSize: 16, fontFamily: 'sans', color: '#fff', align: 'left' });
+  expect(engine.getElements()[0].text).toBe('1. First');
+  engine.destroy();
 });
 
 test('sticky notes keep list prefixes when textRanges are applied', () => {
