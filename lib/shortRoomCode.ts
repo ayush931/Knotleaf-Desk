@@ -5,6 +5,8 @@ export function shortRoomCode(id:string):string {
   const bytes=id.replace(/-/g,'').match(/../g)!.map(byte=>parseInt(byte,16));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+/** Shared by the browser and the invitation email so both always produce the same link. */
+export function roomInvitePath(id:string,classroom=false):string {return `/${classroom?'v':'r'}/${shortRoomCode(id)}`;}
 export function roomIdFromCode(code:string):string|null {
   if(!/^[A-Za-z0-9_-]{22}$/.test(code))return null;
   try{
