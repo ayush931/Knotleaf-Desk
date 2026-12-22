@@ -91,7 +91,7 @@ for(const mode of ['light','dark'])test(`bright drawing tools retain readable ac
  const doc=render(React.createElement(TopToolbar,{selectedTool:'select',setSelectedTool:noop,onUndo:noop,onRedo:noop,canUndo:true,canRedo:true,onOpenIconPicker:noop,theme:mode}),mode);
  const toolbar=doc.querySelector('[aria-label="Drawing tools"]'),active=toolbar.querySelector('[aria-pressed="true"]'),inactive=toolbar.querySelector('[aria-label="Pan (H)"]');
  readable(active,active);readable(inactive,toolbar);
- const lightness=neutralLightness(style(toolbar).backgroundColor);if(mode==='light')expect(lightness).toBeGreaterThan(.9);else expect(lightness).toBeCloseTo(neutralLightness(workspaceControlPalette(mode).surface));
+ const lightness=neutralLightness(style(toolbar).backgroundColor);if(mode==='light')expect(lightness).toBeGreaterThan(.9);else expect(lightness).toBeCloseTo(neutralLightness(workspaceControlPalette(mode,'board').surface));
 });
 
 

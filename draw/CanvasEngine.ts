@@ -53,7 +53,7 @@ import {
   getSelectionPadding,
   SELECTION_PADDING,
   measureTextBlock,
-  layoutDocument,
+  layoutDocument, LIST_INDENT,
   normalizeRect,
   unionBounds,
   setFont,
@@ -1260,7 +1260,7 @@ export class CanvasEngine {
         const width = this.ctx.measureText(line).width;
         const isList = docLine.listTextOffset !== undefined;
         const align = isList || docLine.type === "quote" ? "left" : state.align || "left";
-        const left = originX + (isList ? docLine.indentLevel * 18 + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * 18);
+        const left = originX + (isList ? docLine.indentLevel * LIST_INDENT + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * LIST_INDENT);
         const x = click.x - left;
         let column = 0;
         const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);
@@ -1312,6 +1312,19 @@ export class CanvasEngine {
     }).catch(()=>{ /* Export retries failed loads and reports a recoverable error. */ });
   }
 
+  /** True only when nothing of the element, including overflow outside its bounds, can reach the viewport. */
+  private isOffscreen(el: CanvasElement): boolean {
+    const bounds = getElementBounds(el, this.elements);
+    const text = el.type === "text" || el.type === "sticky" ? el.text : el.type === "frame" ? el.title : "label" in el ? el.label : undefined;
+    // Shadows are a fixed screen size; strokes and arrowheads scale with the board.
+    // Text can spill out of a small shape, by at most one line per character.
+    const size = "fontSize" in el && typeof el.fontSize === "number" ? el.fontSize : 24;
+    const margin = 64 / this.zoom + 32 + (el.strokeWidth || 0) * 8 + (text ? (text.length + 1) * size * 1.5 : 0);
+    const left = -this.pan.x / this.zoom, top = -this.pan.y / this.zoom;
+    return bounds.maxX + margin < left || bounds.minX - margin > left + this.cssWidth / this.zoom
+      || bounds.maxY + margin < top || bounds.minY - margin > top + this.cssHeight / this.zoom;
+  }
+
   private draw() {
     if (this.destroyed || !this.renderingActive) return;
     this.syncViewportBitmap();
@@ -1358,6 +1371,7 @@ export class CanvasEngine {
         });
         continue;
       }
+      if (single?.id !== el.id && this.isOffscreen(el)) continue;
       drawElement(ctx, el, {
         theme: this.theme, lightCanvas: lightUi,
           scene: this.elements,

@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react';
 import type { Theme } from '@/draw/types';
-/** Ids are stored preferences: 'paper' is Blossom and 'citrus' is Neon. */
+/** Ids are stored preferences: 'board' is Ginkgo, 'paper' is Blossom and 'citrus' is Neon. */
 export const WORKSPACE_THEMES = [
- {id:'board',name:'Whiteboard',description:'Clean board white with marker blue, green and red accents.'},
+ {id:'board',name:'Ginkgo',description:'Cool paper white or deep pine with ginkgo gold, leaf green and berry.'},
  {id:'black',name:'Studio',description:'Clear white or ink black, cobalt tools, mint and coral details.'},
  {id:'mono',name:'Tide',description:'Sea-glass surfaces with teal, sky and soft apricot.'},
  {id:'paper',name:'Blossom',description:'Petal white or deep plum with rose, mint and apricot.'},
@@ -19,7 +19,7 @@ export interface WorkspaceThemes {canvas:WorkspaceTheme;notes:WorkspaceTheme;not
 export interface WorkspacePalette {background:string;panel:string;border:string;ink:string;muted:string;accent:string;accentInk:string;code:string}
 const palette=(background:string,panel:string,border:string,ink:string,muted:string,accent:string,accentInk:string,code:string):WorkspacePalette=>({background,panel,border,ink,muted,accent,accentInk,code});
 const palettes:Record<WorkspaceTheme,Record<Theme,WorkspacePalette>>={
- board:{dark:palette('#1b2026','#232a31','#3e4853','#eef3f7','#a9b5c1','#7fb2ff','#0b1420','#151a1f'),light:palette('#fbfcfd','#ffffff','#cdd5dd','#18212c','#566170','#1d5bd6','#ffffff','#eef2f6')},
+ board:{dark:palette('#0f1a1c','#17262a','#3a5054','#f1f6f3','#a7b8b4','#f2b950','#1f1600','#0b1416'),light:palette('#f4f7f6','#ffffff','#ccd6d3','#13231f','#51625d','#855400','#ffffff','#e9efed')},
  mono:{dark:palette('#10232c','#17313b','#416573','#f0fbff','#b5d0da','#5ee0c1','#082c28','#0b1b23'),light:palette('#f0f9fc','#ffffff','#a8cbd6','#12313e','#476571','#096956','#ffffff','#e0eff4')},
  black:{dark:palette('#000000','#000000','#2e3a4d','#ffffff','#b8b8b8','#8eb4ff','#000000','#090b0f'),light:palette('#ffffff','#ffffff','#c5cfdd','#000000','#525252','#305db5','#ffffff','#f7f8fa')},
  paper:{dark:palette('#1f0f18','#2a1522','#6b3a55','#fff0f6','#d9b3c6','#f9a8d4','#3a0b24','#170a12'),light:palette('#fff6f9','#ffffff','#f1c9d8','#3a1028','#7a4a62','#be185d','#ffffff','#fdeef4')},
@@ -44,11 +44,11 @@ export function workspaceThemeStyle(preset:WorkspaceTheme,mode:Theme,notes=false
 /** Blend one theme accent into the neutral surface; roles differ by emphasis, not hue. */
 function mixHex(base:string,accent:string,weight:number){const channel=(offset:number)=>Math.round(parseInt(base.slice(offset,offset+2),16)*(1-weight)+parseInt(accent.slice(offset,offset+2),16)*weight).toString(16).padStart(2,'0');return '#'+[1,3,5].map(channel).join('');}
 export function workspaceControlPalette(mode:Theme,presetValue:WorkspaceTheme|string='black'){
- const preset=normalizeWorkspaceTheme(presetValue),p=workspacePalette(preset,mode),support=({board:['#2f9e5b','#e5484d'],black:['#62cdb3','#edaa80'],mono:['#82baf0','#e8b58e'],paper:['#6ec8a8','#f4a261'],slate:['#8ebed9','#d7a0bb'],forest:['#c5b36c','#90b5df'],aurora:['#7dd3fc','#f0abfc'],citrus:['#22d3ee','#f472b6'],claude:['#788c5d','#6a9bcc']} as const)[preset],hover=mixHex(p.panel,p.ink,mode==='dark'?.065:.035),active=mixHex(p.panel,p.accent,mode==='dark'?.14:.065),primary=mixHex(p.panel,p.accent,mode==='dark'?.19:.09);
+ const preset=normalizeWorkspaceTheme(presetValue),p=workspacePalette(preset,mode),support=({board:['#4f9d78','#c9566b'],black:['#62cdb3','#edaa80'],mono:['#82baf0','#e8b58e'],paper:['#6ec8a8','#f4a261'],slate:['#8ebed9','#d7a0bb'],forest:['#c5b36c','#90b5df'],aurora:['#7dd3fc','#f0abfc'],citrus:['#22d3ee','#f472b6'],claude:['#788c5d','#6a9bcc']} as const)[preset],hover=mixHex(p.panel,p.ink,mode==='dark'?.065:.035),active=mixHex(p.panel,p.accent,mode==='dark'?.14:.065),primary=mixHex(p.panel,p.accent,mode==='dark'?.19:.09);
  return {secondary:support[0],tertiary:support[1],surface:mixHex(p.panel,p.ink,mode==='dark'?.035:0),control:p.panel,'control-ink':p.ink,hover,'hover-ink':p.ink,active,'active-ink':p.accent,
   success:mixHex(p.panel,support[0],.12),'success-ink':p.ink,pending:mixHex(p.panel,support[1],.12),'pending-ink':p.ink,
   danger:p.panel,'danger-ink':p.ink,info:primary,'info-ink':p.accent,
-  brand:preset==='black'||preset==='slate'||preset==='board'?(mode==='dark'?'#3b82f6':'#2563eb'):p.accent,
+  brand:preset==='black'||preset==='slate'?(mode==='dark'?'#3b82f6':'#2563eb'):p.accent,
   border:mixHex(p.panel,p.ink,mode==='dark'?.19:.16),outline:mixHex(p.panel,p.accent,mode==='dark'?.45:.35),focus:p.accent};
 }
 

@@ -8,9 +8,9 @@
   --font-mono: var(--font-fira), ui-monospace, monospace;
 }
 
-/* One shared surface for the drawing controls, independent of artwork colors. */
-:root { --ui-surface:#090909;--ui-control:#000000;--ui-control-ink:#ffffff;--ui-hover:#111111;--ui-hover-ink:#ffffff;--ui-active:#14181e;--ui-active-ink:#8fa9d5;--ui-success:#000000;--ui-success-ink:#b8b8b8;--ui-pending:#000000;--ui-pending-ink:#b8b8b8;--ui-danger:#000000;--ui-danger-ink:#ffffff;--ui-info:#1b2028;--ui-info-ink:#8fa9d5;--ui-brand:#3b82f6;--ui-border:#303030;--ui-outline:#404c60;--ui-focus:#8fa9d5;--drawing-panel:#000000;--drawing-border:#303030;--ui-accent:#8fa9d5;--ui-accent-ink:#000000;--ui-ink:#ffffff;--ui-muted:#b8b8b8;--ui-inset:#090b0f;--ui-background:#000000;--ui-brand-bg:#000000; }
-html.light { --ui-surface:#ffffff;--ui-control:#ffffff;--ui-control-ink:#000000;--ui-hover:#f6f6f6;--ui-hover-ink:#000000;--ui-active:#f2f5f8;--ui-active-ink:#3c5f91;--ui-success:#ffffff;--ui-success-ink:#525252;--ui-pending:#ffffff;--ui-pending-ink:#525252;--ui-danger:#ffffff;--ui-danger-ink:#000000;--ui-info:#edf1f5;--ui-info-ink:#3c5f91;--ui-brand:#2563eb;--ui-border:#d6d6d6;--ui-outline:#bbc7d9;--ui-focus:#3c5f91;--drawing-panel:#ffffff;--drawing-border:#d6d6d6;--ui-accent:#3c5f91;--ui-accent-ink:#ffffff;--ui-ink:#000000;--ui-muted:#525252;--ui-inset:#f7f8fa;--ui-background:#ffffff;--ui-brand-bg:#ffffff; }
+/* Default theme (Ginkgo) before a board mounts. Keep in step with lib/workspaceThemes.ts; a test compares them. */
+:root { --ui-secondary:#4f9d78;--ui-tertiary:#c9566b;--ui-surface:#1f2d31;--ui-control:#17262a;--ui-control-ink:#f1f6f3;--ui-hover:#253437;--ui-hover-ink:#f1f6f3;--ui-active:#363b2f;--ui-active-ink:#f2b950;--ui-success:#1e3433;--ui-success-ink:#f1f6f3;--ui-pending:#2c2c32;--ui-pending-ink:#f1f6f3;--ui-danger:#17262a;--ui-danger-ink:#f1f6f3;--ui-info:#414231;--ui-info-ink:#f2b950;--ui-brand:#f2b950;--ui-border:#404e50;--ui-outline:#7a683b;--ui-focus:#f2b950;--drawing-panel:#17262a;--drawing-border:#404e50;--ui-accent:#f2b950;--ui-accent-ink:#1f1600;--ui-ink:#f1f6f3;--ui-muted:#a7b8b4;--ui-inset:#0b1416;--ui-background:#0f1a1c;--ui-brand-bg:#17262a; }
+html.light { --ui-secondary:#4f9d78;--ui-tertiary:#c9566b;--ui-surface:#ffffff;--ui-control:#ffffff;--ui-control-ink:#13231f;--ui-hover:#f7f7f7;--ui-hover-ink:#13231f;--ui-active:#f7f4ee;--ui-active-ink:#855400;--ui-success:#eaf3ef;--ui-success-ink:#13231f;--ui-pending:#f9ebed;--ui-pending-ink:#13231f;--ui-danger:#ffffff;--ui-danger-ink:#13231f;--ui-info:#f4f0e8;--ui-info-ink:#855400;--ui-brand:#855400;--ui-border:#d9dcdb;--ui-outline:#d4c3a6;--ui-focus:#855400;--drawing-panel:#ffffff;--drawing-border:#d9dcdb;--ui-accent:#855400;--ui-accent-ink:#ffffff;--ui-ink:#13231f;--ui-muted:#51625d;--ui-inset:#e9efed;--ui-background:#f4f7f6;--ui-brand-bg:#ffffff; }
 .drawing-panel { background-color: var(--drawing-panel); border-color: var(--drawing-border); }
 
 @layer base {
@@ -21,13 +21,9 @@ html.light { --ui-surface:#ffffff;--ui-control:#ffffff;--ui-control-ink:#000000;
   }
   body {
     overflow: hidden;
-    background: #000000;
-    color: #f4f4f5;
+    background: var(--ui-background);
+    color: var(--ui-ink);
     font-family: var(--font-sans);
-  }
-  html.dark body {
-    background: #000000;
-    color: #f4f4f5;
   }
   button:focus-visible,
   [role="toolbar"] button:focus-visible {
@@ -90,6 +86,15 @@ button:not(:disabled), select { cursor: pointer; }
 button:disabled { cursor: default; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 
+.canvas-text-editor [data-list-marker] { position: relative; }
+.canvas-text-editor [data-list-marker] > span { color: transparent; font-size: 0.3em; }
+.canvas-text-editor [data-list-marker]::before {
+  content: attr(data-list-marker);
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
 .canvas-text-editor { --editor-placeholder: #a1a1a1; }
 .canvas-text-editor[data-surface="sticky"] { --editor-placeholder: #475569; }
 .canvas-text-editor::placeholder {
@@ -321,11 +326,11 @@ html.light {
   --scrollbar-track: #f4f4f5;
   --scrollbar-hover: #71717a;
   --scrollbar-active: #525252;
-  --desk-background: #f4f4f5;
+  --desk-background: #f4f7f6;
   --desk-surface: #ffffff;
-  --desk-ink: #18181b;
-  --desk-muted: #626262;
-  --desk-border: #d4d4d8;
+  --desk-ink: #13231f;
+  --desk-muted: #51625d;
+  --desk-border: #ccd6d3;
 }
 /* Adapt legacy dark-only utilities without redefining Tailwind primitives.
    Components with explicit dark: variants keep their authored light-mode colors. */
@@ -467,7 +472,7 @@ html[data-workspace-ui]:is(.dark,.light) :is(input[type="checkbox"],input[type="
 html[data-workspace-ui]:is(.dark,.light) :is(button:not(:disabled),[role="button"]):hover { background-color:var(--ui-hover); color:var(--ui-hover-ink); }
 html[data-workspace-ui]:is(.dark,.light) :is(button[aria-pressed="true"],button[aria-checked="true"],button[aria-current="page"],button.is-active):not([data-theme-preview]) { background-color:var(--ui-active); color:var(--ui-active-ink); border-color:var(--ui-outline); }
 html[data-workspace-ui]:is(.dark,.light) :is(.ui-primary,.ui-primary:hover,.ui-primary:active,.ui-primary:focus-visible) { background-color:var(--ui-info); color:var(--ui-info-ink); }
-html[data-workspace-ui]:is(.dark,.light) :is(button,input,select,textarea):focus-visible { outline-color:var(--ui-focus); }
+html[data-workspace-ui]:is(.dark,.light) :is(button,input,select,textarea,canvas):focus-visible { outline-color:var(--ui-focus); }
 html[data-workspace-ui]:is(.dark,.light) ::-webkit-scrollbar-thumb { background-color:var(--drawing-border); }
 
 /* Accent marks selection, primary actions and keyboard focus. Utility controls stay neutral. */
@@ -530,7 +535,7 @@ html.dark { --workspace-shadow:0 12px 40px rgb(0 0 0 / .4),0 1px 4px rgb(0 0 0 /
 .notes-rich .tiptap { max-width:850px; margin-inline:auto; padding:32px 28px; }
 html[data-workspace-ui] dialog:not(.workspace-drawer):not(.reminder-dialog) { --drawing-panel:var(--ui-surface); --ui-control:var(--ui-surface); border-radius:18px; box-shadow:var(--workspace-shadow); }
 @media(min-width:1100px) { .workspace-header { display:grid; grid-template-columns:minmax(200px,1fr) auto minmax(250px,1fr); } }
-@media(max-width:899px) { .workspace-header { gap:8px; padding:0 12px; } .workspace-view-select { width:86px; border:0; border-radius:9px; background:var(--ui-hover); } }
+@media(max-width:899px) { .workspace-header { gap:8px; padding:0 12px; } .workspace-view-select { width:auto; max-width:116px; border:0; border-radius:9px; background:var(--ui-hover); } }
 @media(max-width:639px) { .workspace-header { padding:0 8px; gap:6px; } .workspace-identity { flex:0 0 38px; } .workspace-header-controls { gap:3px; } .workspace-header-controls>button { min-width:30px; height:32px; padding:6px; } .workspace-export>div>button { width:32px; height:32px; padding:7px; } .workspace-export>div>button>span { display:none; } .notes-rich .tiptap { padding:24px 18px; } .drawing-toolbar { border-radius:12px; } }
 
 /* The reminder list is the primary surface; creating a reminder stays alongside it. */
@@ -828,6 +833,8 @@ html.light .presentation-source .hljs-comment { color:#687282; }
 body { font-family:var(--font-geist),var(--font-inter),sans-serif; }
 .workspace-header-controls>button[aria-label="Sign in"] { width:auto; min-width:68px; white-space:nowrap; }
 .theme-gallery { width:min(740px,94vw); }
+/* Apply stays in reach while the presets scroll. */
+.theme-gallery-actions { position:sticky; bottom:-24px; z-index:1; margin-inline:-24px; margin-bottom:-24px; padding:14px 24px; border-top:1px solid var(--drawing-border); background:var(--drawing-panel); }
 .theme-gallery [aria-label="Theme presets"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .theme-gallery [data-theme-preview]>div { height:84px; }
 @media(max-width:699px) { .theme-gallery [aria-label="Theme presets"] { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -1021,6 +1028,8 @@ html[data-workspace-ui]:is(.dark,.light) .appearance-format[aria-pressed="mixed"
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--ui-surface) 95%, var(--ui-accent) 5%), var(--ui-surface));
 }
 html[data-workspace-ui]:is(.dark,.light) .workspace-header { background-color: var(--ui-surface); }
+/* Quiet header buttons sit on its tint; the global button fill would show as a box around them. */
+html[data-workspace-ui]:is(.dark,.light) :is(.workspace-title-block,.workspace-header-controls)>button:not(.ui-primary):not([data-theme-preview]):not(:hover):not([aria-pressed="true"]):not([data-ui-tone="info"]) { background-color:transparent; }
 .workspace-view-switch { background-image: linear-gradient(180deg, color-mix(in srgb, var(--ui-surface) 92%, var(--ui-accent) 8%), var(--ui-surface)); }
 .workspace-zoom:hover { border-color: var(--ui-outline); }
 .workspace-zoom button:hover { color: var(--ui-ink); }
@@ -1047,7 +1056,7 @@ html[data-workspace-ui]:is(.dark,.light) button.selection-delete:not(.ui-primary
 .selection-swatch.is-active { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 3.5px var(--ui-ink), inset 0 0 0 1px rgb(255 255 255 / .32); }
 .selection-swatch span { width: 5px; height: 5px; border-radius: 9999px; background: #0b0c10; opacity: 0; transition: opacity .12s ease; }
 .selection-swatch.is-active span { opacity: 1; }
-@keyframes selectionBarRise { from { opacity: 0; transform: translate(-50%, 7px) scale(.985); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes selectionBarRise { from { opacity: 0; transform: translateY(7px) scale(.985); } }
 
 /* Ink Studio picker */
 .ink-studio-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9999px; border: 1px solid color-mix(in srgb, var(--ui-accent) 34%, transparent); background: color-mix(in srgb, var(--ui-accent) 9%, transparent); color: var(--ui-accent); font-size: 8.5px; font-weight: 700; letter-spacing: .095em; text-transform: uppercase; white-space: nowrap; }
@@ -1082,10 +1091,12 @@ html[data-workspace-ui]:is(.dark,.light) button.template-add:not(.ui-primary):no
   .selection-action-bar, .ink-card, .template-card, .template-category, .template-add, .selection-swatch { animation: none; transition: none; }
 }
 @media (max-width: 639px) {
-  .selection-action-bar { left: 8px; right: 8px; max-width: none; transform: none; justify-content: center; }
+  /* Tailwind centers with the translate property, so transform alone cannot reset it. */
+  .selection-action-bar { left: 8px; right: 8px; max-width: none; translate: none; justify-content: center; }
+  /* Keep the board map above the selection bar instead of underneath it. */
+  :has(> .selection-action-bar) > :is(.workspace-minimap,.workspace-minimap-toggle) { bottom: 122px; }
   .selection-action-bar .selection-count { display: none; }
   .selection-action-label { display: none; }
-  @keyframes selectionBarRise { from { opacity: 0; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 }
 @media (max-width: 380px) {
   .selection-action-bar .selection-swatch:nth-child(n + 5) { display: none; }
@@ -1159,6 +1170,7 @@ html[data-workspace-ui] .task-progress-legend .task-status-chip:not([aria-presse
 .task-filters select { max-width: 165px; }
 .task-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; flex: 1 1 170px; max-width: 408px; min-width: min(100%, 150px); min-height: 34px; border: 1px solid var(--drawing-border); border-radius: 8px; background: var(--ui-surface); color: var(--ui-muted); }
 .task-search input { width: 100%; min-width: 0; background: transparent; outline-offset: 0; font-size: 12px; }
+html[data-workspace-ui]:is(.dark,.light) .task-search input:not([type="checkbox"]):not([type="radio"]) { background-color: transparent; }
 .task-search input::-webkit-search-cancel-button { display: none; }
 .task-search .task-control { flex: none; min-height: 25px; min-width: 25px; padding: 0; border: 0; }
 .task-feedback { min-height: 23px; padding-block: 3px 4px; font-size: 11px; color: var(--ui-muted); }
@@ -1278,5 +1290,5 @@ html[data-workspace-ui] .writing-workspace button.writing-swatch[aria-pressed=tr
 @media (max-width: 470px) {
   .task-kanban { grid-template-columns: minmax(0, 1fr); }
   .task-column { min-height: 0; }
-  .task-column-empty { min-height: 55px; grid-auto-flow: column; align-items: center; }
+  .task-column-empty { min-height: 55px; grid-auto-flow: column; align-items: center; justify-content: center; }
 }

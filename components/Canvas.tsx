@@ -33,7 +33,7 @@ import { useCanvasFocus } from "@/lib/useCanvasFocus";
 import { Classroom } from "./Classroom";
 import { CollaborationPanel } from "./CollaborationPanel";
 import { CanvasEngine } from "@/draw/CanvasEngine";
-import { loadCanvasFonts, setFont, measureTextBlock, layoutDocument, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
+import { loadCanvasFonts, setFont, layoutDocument, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
 import { fontCssStack } from "@/draw/fonts";
 import { isColorTool, colorToolForElement, rememberToolColors, type ColorTool } from "@/draw/toolColors";
 import type { CodeViewState } from "@/draw/codeLayout";
@@ -369,6 +369,8 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
     const previous=new Map(Object.keys(values).filter(key=>key.startsWith('--')).map(key=>[key,root.style.getPropertyValue(key)]));
     const attribute=root.getAttribute('data-workspace-ui');root.setAttribute('data-workspace-ui','true');
     for(const [key,value]of Object.entries(values))if(key.startsWith('--'))root.style.setProperty(key,String(value));
+    // Installed and mobile browser chrome follows the header surface.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',values['--ui-surface']);
     return()=>{for(const [key,value]of previous)if(value)root.style.setProperty(key,value);else root.style.removeProperty(key);if(attribute===null)root.removeAttribute('data-workspace-ui');else root.setAttribute('data-workspace-ui',attribute);};
   },[workspaceThemes.canvas,theme,logoStyle]);
 
@@ -955,6 +957,20 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       return [key, values.length ? values.every(value => value === values[0]) ? values[0] : "mixed" : !!currentStyle[key]];
     })) as FormattingState;
   const textOptionsVisible = selectedTool === "text" || isInlineTextual || selectedElements.length > 0 && selectedElements.every(el=>el.type === "text" || el.type === "sticky");
+  // Reuse one measurement context until a loaded font changes the metrics.
+  const [textMetrics, setTextMetrics] = useState<CanvasRenderingContext2D | null>(null);
+  useLayoutEffect(() => {
+    const refresh = () => setTextMetrics(document.createElement("canvas").getContext("2d"));
+    refresh();
+    document.fonts?.addEventListener("loadingdone", refresh);
+    return () => document.fonts?.removeEventListener("loadingdone", refresh);
+  }, []);
+  const inlineLayout = useMemo(() => {
+    if (!inlineText || !isInlineTextual) return;
+    return layoutDocument(textMetrics, inlineText.text, inlineText.fontSize, inlineText.fontFamily, {
+      ...inlineText, literal: inlineText.kind === "sticky", textBox: !!inlineText.boxWidth, width: inlineText.boxWidth,
+    });
+  }, [inlineText, isInlineTextual, textMetrics]);
   const inlineScreenX = inlineText ? (inlineText.canvasX + (inlineText.kind === "sticky" || inlineText.kind === "frame-title" ? 12 : 0)) * viewport.zoom + viewport.pan.x : 0;
   const inlineScreenY = inlineText ? (inlineText.canvasY + (inlineText.kind === "sticky" ? 12 : inlineText.kind === "frame-title" ? -11 : 0)) * viewport.zoom + viewport.pan.y : 0;
   const inlinePlaceholder = inlineText?.kind === "sticky" ? "Write a sticky note…" : selectedElement?.type === "text" && selectedElement.isDocCard ? "Write your document notes…" : inlineText?.kind === "frame-title" ? "Name this frame…" : inlineText?.kind === "label" ? "Add a label…" : "";
@@ -966,9 +982,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       if (!context) return;
       context.save();
       const sticky = inlineText.kind === "sticky";
-      const boxHeight = inlineText.boxWidth ? layoutDocument(context, inlineText.text, inlineText.fontSize, inlineText.fontFamily, {
-        ...inlineText, literal: sticky, textBox: true, width: inlineText.boxWidth,
-      }).totalHeight : 0;
+      const boxHeight = inlineText.boxWidth ? inlineLayout?.totalHeight ?? 0 : 0;
       engineRef.current?.setEditingCardHeight(sticky ? boxHeight + 28 : boxHeight);
       if (inlineText.kind === "label" && selectedElement?.type === "arrow") {
         const layout = arrowLabelLayout(inlineText.text || inlinePlaceholder, {x:inlineText.canvasX,y:inlineText.canvasY}, context);
@@ -982,7 +996,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       setFont(context, inlineText.fontSize, inlineText.fontFamily, inlineText.bold ? 700 : 500, inlineText.italic);
       const freeText = !inlineText.boxWidth && (inlineText.kind === "new-text" || inlineText.kind === "text" && selectedElement?.type === "text" && !selectedElement.isDocCard && !selectedElement.isCodeCard);
       const unchangedText = selectedElement?.type === "text" && inlineText.textRanges === selectedElement.textRanges && inlineText.text === selectedElement.text && inlineText.fontSize === selectedElement.fontSize && inlineText.fontFamily === selectedElement.fontFamily && inlineText.align === (selectedElement.textAlign || "left") && !!inlineText.bold === !!selectedElement.bold && !!inlineText.italic === !!selectedElement.italic;
-      const contentWidth = freeText ? (unchangedText ? selectedElement.width : measureTextBlock(context, inlineText.text, inlineText.fontSize, inlineText.fontFamily, inlineText).width) * zoom : undefined;
+      const contentWidth = freeText && inlineLayout ? (unchangedText ? selectedElement.width : Math.ceil(Math.max(1, ...inlineLayout.lines.map(line => line.width)))) * zoom : undefined;
       const layout = inlineEditorLayout({ ...inlineText, screenX: inlineScreenX, screenY: inlineScreenY, preservePosition: true, contentWidth, placeholder: inlinePlaceholder, measure: text => context.measureText(text).width, zoom,
         preferredWidth: inlineText.boxWidth ? inlineText.boxWidth * zoom : undefined,
         viewportWidth: containerRef.current?.clientWidth || 900, viewportHeight: containerRef.current?.clientHeight || 600 });
@@ -1001,9 +1015,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       editor.scrollLeft = 0; editor.scrollTop = 0;
     };
     resizeEditor();
-    document.fonts?.addEventListener("loadingdone", resizeEditor);
-    return () => document.fonts?.removeEventListener("loadingdone", resizeEditor);
-  }, [inlineText, inlinePlaceholder, selectedElement, zoom, splitBounds.width, splitBounds.height, notesWidth, notesHeight, viewMode, viewport, lightCanvas, inlineScreenX, inlineScreenY]);
+  }, [inlineLayout, inlineText, inlinePlaceholder, selectedElement, zoom, splitBounds.width, splitBounds.height, notesWidth, notesHeight, viewMode, viewport, lightCanvas, inlineScreenX, inlineScreenY]);
 
   const inlineTextAlign = inlineText?.align ?? "left";
   const createSharedRoom = (openClassroom = false): Promise<void> => {
@@ -1248,7 +1260,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
           const { renderToCanvas } = await import("@/draw/export");
           const groups = frames.length ? frames.map(frame => snapshot.elements.filter(el => el.id === frame.id || el.type !== "frame" && el.x >= frame.x && el.y >= frame.y && el.x + el.width <= frame.x + frame.width && el.y + el.height <= frame.y + frame.height)) : [snapshot.elements];
           const images: string[] = [];
-          for (const elements of groups) { const canvas = await renderToCanvas(elements,theme,1,false,snapshot.elements,snapshot.background,snapshot.gridType); if(canvas) { images.push(canvas.toDataURL("image/png")); canvas.width=canvas.height=1; } }
+          for (const elements of groups) { const canvas = await renderToCanvas(elements,theme,1,false,snapshot.elements,themedBoard().background,snapshot.gridType); if(canvas) { images.push(canvas.toDataURL("image/png")); canvas.width=canvas.height=1; } }
           return images;
         }} /></React.Suspense>}
         {(viewMode === "notes" || viewMode === "split") && !isPresentationOpen && <section aria-label="Board notes" data-notes-theme={workspaceThemes.notes} data-notes-mode={notesMode} style={{...workspaceThemeStyle(workspaceThemes.notes,notesMode,true,logoStyle),...(viewMode === "split" ? narrowSplit ? { width: "100%", height: Math.min(notesHeight, splitBounds.height - 160) } : { width: Math.min(notesWidth, splitBounds.width - 280) } : {})}} className={`notes-theme board-notes min-h-0 ${focusMode ? "hidden" : ""} ${viewMode === "notes" ? "w-full min-w-0 flex-1" : "shrink-0"}`}><NotesThemeContext.Provider value={{mode:notesMode,onModeChange:mode=>{const next={...workspaceThemes,notesMode:mode};setWorkspaceThemes(next);return savePreferences({workspaceThemes:next});}}}><React.Suspense fallback={<div role="status" className="h-full bg-white dark:bg-black p-4 text-xs text-neutral-400">Opening notes…</div>}>{board.largeMarkdown&&board.importedMarkdownId?<LargeMarkdownNotes initialView={markdownViewRequest?.id===board.id?markdownViewRequest.mode:undefined} viewToken={markdownViewRequest?.id===board.id?markdownViewRequest.token:undefined} key={board.importedMarkdownId} fileId={board.importedMarkdownId} onDownload={handleExportMarkdown}/>:<DocEditor saveStatus={saveError?"Not saved · retry from Board actions":"Saved on this device"} initialMarkdownView={markdownViewRequest?.id===board.id?markdownViewRequest.mode:undefined} markdownViewToken={markdownViewRequest?.id===board.id?markdownViewRequest.token:undefined} key={`${board.id}:${noteFocus?.token || 0}`} focusRange={noteFocus} noteId={board.id} title={board.title} getNotes={()=>getAllBoards().filter(summary=>!isRoomBoardId(summary.id)&&(summary.workspaceId||"personal")===workspaceId).map(summary=>getBoard(summary.id)).filter((note):note is Board=>!!note).map(({id,title,markdownNotes})=>({id,title,markdownNotes}))} onOpenNote={id=>{const note=getBoard(id);if(!note)return false;note.viewMode="notes";if(!saveBoard(note))return false;handleSelectBoard(id);return true;}} onCreateNote={title=>{const currentId=boardRef.current.id;try{const note=createBoard(title,undefined,workspaceId);note.viewMode="notes";if(!saveBoard(note))throw new Error("Could not save note");refreshBoardsList();return {id:note.id,title:note.title,markdownNotes:note.markdownNotes};}finally{setActiveBoardId(currentId);}}} value={board.markdownNotes || ""} onChange={markdownNotes => persist({ ...boardRef.current, markdownNotes })} onExportMarkdown={handleExportMarkdown} theme={notesMode} themeColors={notesPalette} />}</React.Suspense></NotesThemeContext.Provider></section>}
@@ -1293,7 +1305,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
                   <button type="button" aria-label="Finish document editing" title="Finish · Ctrl/Cmd+Enter" className="note-tool text-neutral-400" onClick={commitInline}><Check className="h-4 w-4"/></button>
                 </div>}
 
-                <RangeTextEditor onBeforeEdit={(start,end,changes)=>{inlineEditSelection.current??={start,end};inlineEditChanges.current=changes;}} onHistory={changeInlineHistory} light={lightCanvas} textRanges={inlineText.textRanges} fontScale={zoom} onSelect={event=>setTextSelection({start:event.currentTarget.selectionStart,end:event.currentTarget.selectionEnd})}
+                <RangeTextEditor listLayout={inlineLayout?.lines.some(line => line.listTextOffset !== undefined) ? inlineLayout : undefined} onBeforeEdit={(start,end,changes)=>{inlineEditSelection.current??={start,end};inlineEditChanges.current=changes;}} onHistory={changeInlineHistory} light={lightCanvas} textRanges={inlineText.textRanges} fontScale={zoom} onSelect={event=>setTextSelection({start:event.currentTarget.selectionStart,end:event.currentTarget.selectionEnd})}
                   className="canvas-text-editor resize-none select-text"
                   data-surface={inlineText.kind === "sticky" ? "sticky" : "canvas"}
                   ref={inlineTextareaRef}

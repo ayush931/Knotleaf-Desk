@@ -2158,3 +2158,27 @@ test('minimum sizes keep the opposite corner fixed when shrinking text boxes and
     engine.destroy();
   }
 });
+
+test('off-screen elements are skipped while visible and overflowing ones still draw', () => {
+  const box = (id, x, y, extra = {}) => ({ ...base, id, type: 'rectangle', x, y, width: 100, height: 60, ...extra });
+  const { engine } = setup([box('visible', 100, 100), box('far', 5000, 5000), box('edge', 1010, 100)]);
+  engine.setGridType('none');
+  const drawn = () => {
+    let depth = 0;
+    engine.ctx.save = () => { depth++; }; engine.ctx.restore = () => { depth--; };
+    const isOffscreen = engine.isOffscreen.bind(engine), seen = [];
+    engine.isOffscreen = el => { const off = isOffscreen(el); if (!off) seen.push(el.id); return off; };
+    engine.draw(); engine.isOffscreen = isOffscreen;
+    expect(depth).toBe(0); return seen;
+  };
+  expect(drawn()).toEqual(['visible', 'edge']);
+  engine.panByScreen(-5000, -5000);
+  expect(drawn()).toEqual(['far']);
+  engine.restoreViewport({ zoom: 0.1, pan: { x: 0, y: 0 } });
+  expect(drawn()).toEqual(['visible', 'far', 'edge']);
+  engine.restoreViewport({ zoom: 1, pan: { x: 0, y: 0 } });
+  // A long label can spill far below its shape, so the shape must still draw.
+  expect(engine.isOffscreen(box('label', 100, -900, { label: 'long label '.repeat(12), fontSize: 20 }))).toBe(false);
+  expect(engine.isOffscreen(box('plain', 100, -900))).toBe(true);
+  engine.destroy();
+});

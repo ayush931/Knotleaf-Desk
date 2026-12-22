@@ -118,7 +118,7 @@ test('plus connection handles render in dim colors when idle and brighten on hov
  // Idle handles have dim translucent stroke / plus
  expect(strokes.some(s => s.color === 'rgba(0, 0, 0, 0.45)')).toBe(true);
  expect(strokes.some(s => s.color === 'rgba(0, 0, 0, 0.65)')).toBe(true);
- expect(fills.some(f => f.color === 'rgba(255, 255, 255, 0.9)')).toBe(true);
+ expect(fills.some(f => f.color === '#ffffff')).toBe(true);
  // Active handle (right) has bright accent fill and stroke
  expect(fills.some(f => f.color === '#0e7490')).toBe(true);
  setCanvasUiPalette(null);

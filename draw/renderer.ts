@@ -338,10 +338,11 @@ export interface DocumentLayout {
 const ORDERED_LIST_PREFIX = /^(\d+\.)\s+/;
 const BULLET_TEXT_OFFSET = 14;
 const TODO_TEXT_OFFSET = 20;
-const LIST_MARKER_GAP = 6;
+export const LIST_MARKER_GAP = 6;
+export const LIST_INDENT = 18;
 const CHECKBOX_SIZE = 14;
 
-function listNumberFontSize(fontSize: number) {
+export function listNumberFontSize(fontSize: number) {
   return Math.max(10, fontSize - 1);
 }
 
@@ -375,7 +376,11 @@ export function layoutDocument(
     const level = documentIndent(rawLines[index]);
     const metrics = ctx?.measureText(prefix);
     const width = Math.max(metrics?.width ?? prefix.length * markerSize * 0.6, metrics?.actualBoundingBoxLeft || 0);
-    numberOffsets.set(level, Math.max(numberOffsets.get(level) ?? 0, Math.ceil(width) + LIST_MARKER_GAP));
+    // The trailing empty item is discarded on blur. It must not widen earlier rows.
+    const trailing = index === rawLines.length - 1 && ordered[0] === rawLines[index].trimStart();
+    if (!trailing || !numberOffsets.has(level)) {
+      numberOffsets.set(level, Math.max(numberOffsets.get(level) ?? 0, Math.ceil(width) + LIST_MARKER_GAP));
+    }
   });
   if (numberOffsets.size) ctx?.restore();
   const lines: DocLine[] = [];
@@ -501,7 +506,7 @@ export function layoutDocument(
       indentLevel = 0;
     }
     const contentStart = rangeStart + raw.length - content.length;
-    const indentPx = indentLevel * 18;
+    const indentPx = indentLevel * LIST_INDENT;
     const listTextOffset = type === "number" ? numberOffsets.get(indentLevel) :
       type.startsWith("todo-") ? TODO_TEXT_OFFSET :
       type.startsWith("bullet-") ? BULLET_TEXT_OFFSET : undefined;
@@ -562,7 +567,7 @@ export function textContentBounds(ctx: CanvasRenderingContext2D, el: TextElement
   ctx.save();
   ctx.textBaseline = "alphabetic";
   for (const line of layout.lines) {
-    const ly = line.yOffset, indent = line.indentLevel * 18;
+    const ly = line.yOffset, indent = line.indentLevel * LIST_INDENT;
     if (line.type === "divider") {
       boxes.push({ minX: el.x, maxX: el.x + Math.max(el.width, layout.totalWidth, 120), minY: el.y + ly + 7.5, maxY: el.y + ly + 8.5 });
       continue;
@@ -1584,7 +1589,7 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
       continue;
     }
 
-    const indentX = x + line.indentLevel * 18;
+    const indentX = x + line.indentLevel * LIST_INDENT;
     const listTextX = indentX + (line.listTextOffset ?? 0);
 
     if (line.type === "todo-unchecked" || line.type === "todo-checked") {
@@ -1692,7 +1697,7 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
     }
 
     // Normal line or Heading
-    const anchorX = textAlign === "center" ? x + el.width / 2 : textAlign === "right" ? x + el.width : x + line.indentLevel * 18;
+    const anchorX = textAlign === "center" ? x + el.width / 2 : textAlign === "right" ? x + el.width : x + line.indentLevel * LIST_INDENT;
     ctx.textAlign = textAlign || "left";
     drawStyledText(ctx, line.content, anchorX, ly, line.fontSize, el, line.sourceOffset);
   }
@@ -1716,7 +1721,7 @@ export function getCheckboxAtPoint(
     const line = layout.lines[i];
     if (line.type === "todo-unchecked" || line.type === "todo-checked") {
       const boxSize = CHECKBOX_SIZE;
-      const boxX = el.x + line.indentLevel * 18;
+      const boxX = el.x + line.indentLevel * LIST_INDENT;
       const boxY = el.y + line.yOffset + (line.lineHeight - boxSize) / 2;
 
       if (
@@ -2105,7 +2110,7 @@ export function drawConnectorHandles(
       ctx.strokeStyle = uiAccent(lightCanvas);
       ctx.lineWidth = 1.5 / zoom;
     } else {
-      ctx.fillStyle = lightCanvas ? "rgba(255, 255, 255, 0.9)" : "rgba(0, 0, 0, 0.85)";
+      ctx.fillStyle = uiFill(lightCanvas);
       ctx.strokeStyle = lightCanvas ? "rgba(0, 0, 0, 0.45)" : "rgba(255, 255, 255, 0.45)";
       ctx.lineWidth = 1.2 / zoom;
     }
