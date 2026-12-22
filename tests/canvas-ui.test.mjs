@@ -1279,7 +1279,7 @@ test('a new code card clears the prior source selection before applying a whole-
  expect(getBoard(id).elements[1].fontFamily).toBe('serif');expect(getBoard(id).elements[1].textRanges?.length||0).toBe(0);expect(getBoard(id).elements[0].fontFamily).toBe(DEFAULT_STYLE.fontFamily);
 });
 
-test('first launch opens a light Whiteboard that shares the exact chrome structure of every other theme', async () => {
+test('first launch opens light Ginkgo that shares the exact chrome structure of every other theme', async () => {
   await renderBoard('canvas', { preferences: null });
   const html = document.documentElement, canvas = document.querySelector('canvas[aria-label="Drawing canvas"]');
   const structure = () => ({
@@ -1289,13 +1289,13 @@ test('first launch opens a light Whiteboard that shares the exact chrome structu
     header: document.querySelector('.workspace-header').className,
   });
   expect(html.classList.contains('light')).toBe(true);
-  expect(canvas.dataset.background).toBe('#fbfcfd');
-  const whiteboard = structure();
-  expect(whiteboard.rootAttributes).not.toContain('data-board-skin');
+  expect(canvas.dataset.background).toBe('#f4f7f6');
+  const initial = structure();
+  expect(initial.rootAttributes).not.toContain('data-board-skin');
   await clickNamed('Canvas and notes themes'); await clickNamed('Theme: Studio');
   await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Apply theme').click());
-  expect(canvas.dataset.background).not.toBe('#fbfcfd');
-  expect(structure()).toEqual(whiteboard);
+  expect(canvas.dataset.background).not.toBe('#f4f7f6');
+  expect(structure()).toEqual(initial);
 });
 
 test('focus mode compensates for the header and split pane on entry and exit', async () => {

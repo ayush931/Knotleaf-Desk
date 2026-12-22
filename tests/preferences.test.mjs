@@ -1,3 +1,4 @@
+import {THEME_BOOTSTRAP} from '../lib/themeBootstrap.ts';
 import { test,expect,beforeEach,afterEach } from 'bun:test';
 import {loadPreferences,savePreferences,normalizePreferences} from '../lib/preferences.ts';
 import {DEFAULT_STYLE} from '../draw/types.ts';
@@ -98,7 +99,7 @@ test('canvas and notes themes persist independently with optional reader mode',(
 });
 
 test('Midnight becomes the neutral default once while later explicit palette choices remain saved',()=>{
- expect(normalizePreferences(null).workspaceThemes).toEqual({canvas:'board',notes:'black'});
+ expect(normalizePreferences(null).workspaceThemes).toEqual({canvas:'board',notes:'board'});
  const migrated=normalizePreferences({whiteboardVersion:1,workspaceThemes:{canvas:'mono',notes:'forest'}});expect(migrated.workspaceThemes).toEqual({canvas:'black',notes:'forest'});expect(migrated.workspaceColorVersion).toBe(1);
  expect(normalizePreferences({...migrated,workspaceThemes:{canvas:'mono',notes:'paper'}}).workspaceThemes).toEqual({canvas:'mono',notes:'paper'});
 });
@@ -119,11 +120,27 @@ test('Appearance position persists independently and rejects malformed coordinat
  savePreferences({appearancePosition:null});expect(loadPreferences().appearancePosition).toBeNull();
 });
 
-test('Whiteboard becomes the light canvas once while later explicit theme and mode choices stay saved',()=>{
+test('Ginkgo becomes the light canvas once while later explicit theme and mode choices stay saved',()=>{
  expect(normalizePreferences(null)).toMatchObject({theme:'light',whiteboardVersion:1,workspaceThemes:{canvas:'board'}});
  const migrated=normalizePreferences({theme:'dark',workspaceThemes:{canvas:'paper',notes:'forest'}});
  expect(migrated).toMatchObject({theme:'light',whiteboardVersion:1,workspaceThemes:{canvas:'board',notes:'forest'}});
  expect(normalizePreferences({...migrated,theme:'dark',workspaceThemes:{canvas:'paper',notes:'forest'}})).toMatchObject({theme:'dark',workspaceThemes:{canvas:'paper',notes:'forest'}});
  savePreferences({workspaceThemes:{canvas:'clay',notes:'black'},theme:'dark'});
  expect(loadPreferences()).toMatchObject({theme:'dark',workspaceThemes:{canvas:'claude'}});
+});
+
+test('Notes joins the default canvas theme once without touching deliberate choices',()=>{
+ const saved={version:1,whiteboardVersion:1,workspaceColorVersion:1};
+ const migrated=normalizePreferences({...saved,theme:'dark',workspaceThemes:{canvas:'board',notes:'black'}});
+ expect(migrated).toMatchObject({theme:'dark',matchedNotesVersion:1,workspaceThemes:{canvas:'board',notes:'board'}});
+ expect(normalizePreferences({...migrated,workspaceThemes:{canvas:'board',notes:'black'}}).workspaceThemes.notes).toBe('black');
+ for(const workspaceThemes of [{canvas:'black',notes:'black'},{canvas:'board',notes:'forest'},{canvas:'board',notes:'black',notesMode:'dark'}])expect(normalizePreferences({...saved,workspaceThemes}).workspaceThemes).toEqual(workspaceThemes);
+});
+
+test('the pre-paint script picks the same mode the app will load',()=>{
+ const run=stored=>{const classes=new Set(['light']),style={};
+  new Function('localStorage','document',THEME_BOOTSTRAP)({getItem(){if(stored===undefined)throw new Error('blocked');return stored;}},{documentElement:{style,classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)}}});
+  expect([...classes]).toEqual([style.colorScheme]);return style.colorScheme;};
+ expect(run(undefined)).toBe('light');
+ for(const value of [null,{theme:'dark'},{version:1,theme:'dark'},{version:1,whiteboardVersion:1,theme:'dark'},{whiteboardVersion:1,theme:'dark'},{version:1,whiteboardVersion:1,theme:'light'},{version:1,whiteboardVersion:1,theme:'bad'},{version:2,whiteboardVersion:1,theme:'dark'}])expect({value,mode:run(JSON.stringify(value))}).toEqual({value,mode:normalizePreferences(value).theme});
 });

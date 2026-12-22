@@ -3,12 +3,12 @@ version: alpha
 name: Knotleaf Desk
 description: A local-first diagramming desk and Markdown notebook.
 colors:
-  background: '#000000'
-  surface: '#000000'
-  border: '#303030'
-  primary: '#8fa9d5'
-  text: '#f4f4f5'
-  muted: '#a1a1aa'
+  background: '#f4f7f6'
+  surface: '#ffffff'
+  border: '#ccd6d3'
+  primary: '#855400'
+  text: '#13231f'
+  muted: '#51625d'
 typography:
   sans:
     fontFamily: 'Inter, system-ui, sans-serif'
@@ -34,18 +34,18 @@ components:
 ## Overview
 
 ### Creative North Star
-An Eraser-inspired drawing board: black/white surfaces with one restrained theme accent, a centered grouped tool strip, a spacious dotted canvas and Knotleaf Sketch marker lettering for new artwork. Contrasting attachment ports make diagram structure visible.
+A botanist's desk: cool paper or deep pine surfaces with one ginkgo-gold accent, a centered grouped tool strip, a spacious dotted canvas and Knotleaf Sketch marker lettering for new artwork. Contrasting attachment ports make diagram structure visible.
 
 ### Product context and register
 Personal diagrams and project notes, primarily used on desktop with keyboard and pointer. English interface; no market-specific business rules. This is a product tool, not a marketing page. Repository README and current user instructions supply the product context. Keep Dark and Light as equal drawing-board surfaces. The branch-veined leaf mark is the expressive signature; controls remain familiar. Avoid decorative gradients, giant toolbars, and ornamental cards.
 
 Runtime sources are canonical: `app/globals.css` owns global styles and scrollbar tokens; `app/layout.tsx` owns font variables; shared components own utility-class geometry; `draw/renderer.ts` owns canvas visuals and contrasting ports. This document records these implemented values, rather than generating a separate theme.
 
-## Whiteboard theme
-Whiteboard (`board`) is the default canvas preset, opening in Light mode once per device. Later theme and mode choices stay saved. It is a palette only: board white #fbfcfd with a marker-blue accent (#1d5bd6), green and red support colours, and a graphite #1b2026 board in Dark mode. Like every preset, it uses the shared header, tool strip, panels, grid, fonts and spacing. No theme adds its own frame, layout or decorative skin.
+## Ginkgo theme
+Ginkgo (stored id `board`) is the default preset for Canvas and Notes, opening in Light mode once per device. Later theme and mode choices stay saved. It takes its colour from the leaf that turns gold: cool paper #f4f7f6 with pine-black ink #13231f and a brass accent #855400 in Light; deep pine #0f1a1c with ginkgo gold #f2b950 in Dark. Leaf green and berry are the support colours. It is a palette only: like every preset, it uses the shared header, tool strip, panels, grid, fonts and spacing. No theme adds its own frame, layout or decorative skin. The `:root` and `html.light` tokens in `app/globals.css` repeat this palette for pages that render before a board mounts; a test keeps them in step.
 
 ## Colors
-Default Midnight uses #000000 canvas/panels in Dark and #ffffff in Light. Buttons and structural borders stay neutral. Only selected tools, primary actions and keyboard focus use the current theme accent. The legacy black ID identifies Midnight; mono remains Lagoon. lib/workspaceThemes.ts owns optional Paper, Slate and Forest palettes for independently scoped Canvas and Notes. Red alignment guides retain their measurement role; artwork and syntax colors remain explicit content choices.
+Studio (`black`) uses #000000 canvas/panels in Dark and #ffffff in Light. Buttons and structural borders stay neutral. Only selected tools, primary actions and keyboard focus use the current theme accent. The legacy black ID identifies Midnight; mono remains Lagoon. lib/workspaceThemes.ts owns optional Paper, Slate and Forest palettes for independently scoped Canvas and Notes. Red alignment guides retain their measurement role; artwork and syntax colors remain explicit content choices.
 
 ## Typography
 Inter for controls, Fira Code for Markdown source and coordinates, Knotleaf Sketch as the default for new canvas writing and sticky notes. Caveat remains available and retains existing/template lettering. Canvas text also offers Lora (serif), Nunito (rounded sans), Roboto Condensed and Patrick Hand (printed handwriting). Appearance uses one full FontSelect dropdown; the quick font-button grid is removed. FontSelect owns grouped options for Canvas, selected Notes text and document appearance, deliberately retaining platform popup geometry. The shared catalogue has 32 families across Everyday, Serif, Handwriting, Playful & display, and Monospace; catalogue labels keep the interface font for legibility, while the canvas and note content show the chosen face. New choices include Fredoka, Baloo 2, Permanent Marker, Bangers, Lobster, Special Elite and elegant reading faces. `draw/fonts.ts` owns family IDs, labels, CSS-variable names and fallback stacks; `app/layout.tsx` bundles the corresponding Next fonts. Renderer, inline editor and picker use that shared mapping. Fonts are bundled by Next at build time. Notes use 16px Inter prose by default, with shared font choices and saved reading preferences; optional source uses 13px source with 24px line height. Controls remain compact without compromising focus indicators.

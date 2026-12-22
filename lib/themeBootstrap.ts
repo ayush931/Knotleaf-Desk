@@ -1,0 +1,2 @@
+/** Runs before first paint. Must pick the same mode as normalizePreferences, or the page flashes the wrong theme. */
+export const THEME_BOOTSTRAP = `(function(){var light=true;try{var p=JSON.parse(localStorage.getItem('knotleaf.preferences.v1')||'null');light=!(p&&(p.version===undefined||p.version===1)&&p.whiteboardVersion===1&&p.theme==='dark');}catch(e){}var r=document.documentElement;r.classList.toggle('dark',!light);r.classList.toggle('light',light);r.style.colorScheme=light?'light':'dark';})();`;

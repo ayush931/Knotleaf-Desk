@@ -2110,7 +2110,7 @@ export function drawConnectorHandles(
       ctx.strokeStyle = uiAccent(lightCanvas);
       ctx.lineWidth = 1.5 / zoom;
     } else {
-      ctx.fillStyle = lightCanvas ? "rgba(255, 255, 255, 0.9)" : "rgba(0, 0, 0, 0.85)";
+      ctx.fillStyle = uiFill(lightCanvas);
       ctx.strokeStyle = lightCanvas ? "rgba(0, 0, 0, 0.45)" : "rgba(255, 255, 255, 0.45)";
       ctx.lineWidth = 1.2 / zoom;
     }

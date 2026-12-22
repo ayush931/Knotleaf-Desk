@@ -8,9 +8,9 @@
   --font-mono: var(--font-fira), ui-monospace, monospace;
 }
 
-/* One shared surface for the drawing controls, independent of artwork colors. */
-:root { --ui-surface:#090909;--ui-control:#000000;--ui-control-ink:#ffffff;--ui-hover:#111111;--ui-hover-ink:#ffffff;--ui-active:#14181e;--ui-active-ink:#8fa9d5;--ui-success:#000000;--ui-success-ink:#b8b8b8;--ui-pending:#000000;--ui-pending-ink:#b8b8b8;--ui-danger:#000000;--ui-danger-ink:#ffffff;--ui-info:#1b2028;--ui-info-ink:#8fa9d5;--ui-brand:#3b82f6;--ui-border:#303030;--ui-outline:#404c60;--ui-focus:#8fa9d5;--drawing-panel:#000000;--drawing-border:#303030;--ui-accent:#8fa9d5;--ui-accent-ink:#000000;--ui-ink:#ffffff;--ui-muted:#b8b8b8;--ui-inset:#090b0f;--ui-background:#000000;--ui-brand-bg:#000000; }
-html.light { --ui-surface:#ffffff;--ui-control:#ffffff;--ui-control-ink:#000000;--ui-hover:#f6f6f6;--ui-hover-ink:#000000;--ui-active:#f2f5f8;--ui-active-ink:#3c5f91;--ui-success:#ffffff;--ui-success-ink:#525252;--ui-pending:#ffffff;--ui-pending-ink:#525252;--ui-danger:#ffffff;--ui-danger-ink:#000000;--ui-info:#edf1f5;--ui-info-ink:#3c5f91;--ui-brand:#2563eb;--ui-border:#d6d6d6;--ui-outline:#bbc7d9;--ui-focus:#3c5f91;--drawing-panel:#ffffff;--drawing-border:#d6d6d6;--ui-accent:#3c5f91;--ui-accent-ink:#ffffff;--ui-ink:#000000;--ui-muted:#525252;--ui-inset:#f7f8fa;--ui-background:#ffffff;--ui-brand-bg:#ffffff; }
+/* Default theme (Ginkgo) before a board mounts. Keep in step with lib/workspaceThemes.ts; a test compares them. */
+:root { --ui-secondary:#4f9d78;--ui-tertiary:#c9566b;--ui-surface:#1f2d31;--ui-control:#17262a;--ui-control-ink:#f1f6f3;--ui-hover:#253437;--ui-hover-ink:#f1f6f3;--ui-active:#363b2f;--ui-active-ink:#f2b950;--ui-success:#1e3433;--ui-success-ink:#f1f6f3;--ui-pending:#2c2c32;--ui-pending-ink:#f1f6f3;--ui-danger:#17262a;--ui-danger-ink:#f1f6f3;--ui-info:#414231;--ui-info-ink:#f2b950;--ui-brand:#f2b950;--ui-border:#404e50;--ui-outline:#7a683b;--ui-focus:#f2b950;--drawing-panel:#17262a;--drawing-border:#404e50;--ui-accent:#f2b950;--ui-accent-ink:#1f1600;--ui-ink:#f1f6f3;--ui-muted:#a7b8b4;--ui-inset:#0b1416;--ui-background:#0f1a1c;--ui-brand-bg:#17262a; }
+html.light { --ui-secondary:#4f9d78;--ui-tertiary:#c9566b;--ui-surface:#ffffff;--ui-control:#ffffff;--ui-control-ink:#13231f;--ui-hover:#f7f7f7;--ui-hover-ink:#13231f;--ui-active:#f7f4ee;--ui-active-ink:#855400;--ui-success:#eaf3ef;--ui-success-ink:#13231f;--ui-pending:#f9ebed;--ui-pending-ink:#13231f;--ui-danger:#ffffff;--ui-danger-ink:#13231f;--ui-info:#f4f0e8;--ui-info-ink:#855400;--ui-brand:#855400;--ui-border:#d9dcdb;--ui-outline:#d4c3a6;--ui-focus:#855400;--drawing-panel:#ffffff;--drawing-border:#d9dcdb;--ui-accent:#855400;--ui-accent-ink:#ffffff;--ui-ink:#13231f;--ui-muted:#51625d;--ui-inset:#e9efed;--ui-background:#f4f7f6;--ui-brand-bg:#ffffff; }
 .drawing-panel { background-color: var(--drawing-panel); border-color: var(--drawing-border); }
 
 @layer base {
@@ -21,13 +21,9 @@ html.light { --ui-surface:#ffffff;--ui-control:#ffffff;--ui-control-ink:#000000;
   }
   body {
     overflow: hidden;
-    background: #000000;
-    color: #f4f4f5;
+    background: var(--ui-background);
+    color: var(--ui-ink);
     font-family: var(--font-sans);
-  }
-  html.dark body {
-    background: #000000;
-    color: #f4f4f5;
   }
   button:focus-visible,
   [role="toolbar"] button:focus-visible {
@@ -330,11 +326,11 @@ html.light {
   --scrollbar-track: #f4f4f5;
   --scrollbar-hover: #71717a;
   --scrollbar-active: #525252;
-  --desk-background: #f4f4f5;
+  --desk-background: #f4f7f6;
   --desk-surface: #ffffff;
-  --desk-ink: #18181b;
-  --desk-muted: #626262;
-  --desk-border: #d4d4d8;
+  --desk-ink: #13231f;
+  --desk-muted: #51625d;
+  --desk-border: #ccd6d3;
 }
 /* Adapt legacy dark-only utilities without redefining Tailwind primitives.
    Components with explicit dark: variants keep their authored light-mode colors. */
@@ -476,7 +472,7 @@ html[data-workspace-ui]:is(.dark,.light) :is(input[type="checkbox"],input[type="
 html[data-workspace-ui]:is(.dark,.light) :is(button:not(:disabled),[role="button"]):hover { background-color:var(--ui-hover); color:var(--ui-hover-ink); }
 html[data-workspace-ui]:is(.dark,.light) :is(button[aria-pressed="true"],button[aria-checked="true"],button[aria-current="page"],button.is-active):not([data-theme-preview]) { background-color:var(--ui-active); color:var(--ui-active-ink); border-color:var(--ui-outline); }
 html[data-workspace-ui]:is(.dark,.light) :is(.ui-primary,.ui-primary:hover,.ui-primary:active,.ui-primary:focus-visible) { background-color:var(--ui-info); color:var(--ui-info-ink); }
-html[data-workspace-ui]:is(.dark,.light) :is(button,input,select,textarea):focus-visible { outline-color:var(--ui-focus); }
+html[data-workspace-ui]:is(.dark,.light) :is(button,input,select,textarea,canvas):focus-visible { outline-color:var(--ui-focus); }
 html[data-workspace-ui]:is(.dark,.light) ::-webkit-scrollbar-thumb { background-color:var(--drawing-border); }
 
 /* Accent marks selection, primary actions and keyboard focus. Utility controls stay neutral. */
@@ -1030,6 +1026,8 @@ html[data-workspace-ui]:is(.dark,.light) .appearance-format[aria-pressed="mixed"
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--ui-surface) 95%, var(--ui-accent) 5%), var(--ui-surface));
 }
 html[data-workspace-ui]:is(.dark,.light) .workspace-header { background-color: var(--ui-surface); }
+/* Quiet header buttons sit on its tint; the global button fill would show as a box around them. */
+html[data-workspace-ui]:is(.dark,.light) :is(.workspace-title-block,.workspace-header-controls)>button:not(.ui-primary):not([data-theme-preview]):not(:hover):not([aria-pressed="true"]):not([data-ui-tone="info"]) { background-color:transparent; }
 .workspace-view-switch { background-image: linear-gradient(180deg, color-mix(in srgb, var(--ui-surface) 92%, var(--ui-accent) 8%), var(--ui-surface)); }
 .workspace-zoom:hover { border-color: var(--ui-outline); }
 .workspace-zoom button:hover { color: var(--ui-ink); }

@@ -80,8 +80,6 @@ test('every workspace theme has its own accent hue in both modes',()=>{
  for(const mode of ['light','dark']){
   const ids=WORKSPACE_THEMES.map(theme=>theme.id);
   for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){
-   // Whiteboard and Studio both use cobalt on purpose (DESIGN.md); every other pair must differ.
-   if(['board','black'].includes(ids[i])&&['board','black'].includes(ids[j]))continue;
    const a=accentHue(workspacePalette(ids[i],mode).accent),b=accentHue(workspacePalette(ids[j],mode).accent);
    const gap=a<0||b<0?180:Math.min(Math.abs(a-b),360-Math.abs(a-b));
    expect({pair:`${ids[i]}/${ids[j]} ${mode}`,gap:gap>=15}).toEqual({pair:`${ids[i]}/${ids[j]} ${mode}`,gap:true});
@@ -111,4 +109,25 @@ test('every theme accent stays visible against its own canvas background in both
   const p=workspacePalette(id,mode);
   expect({id,mode,ratio:contrast(p.accent,p.background)>=3}).toEqual({id,mode,ratio:true});
  }
+});
+
+test('stylesheet fallbacks match the default theme before a board mounts',async()=>{
+ const css=await Bun.file(new URL('../app/globals.css',import.meta.url)).text();
+ for(const [selector,mode] of [[':root','dark'],['html.light','light']]){
+  const line=css.split('\n').find(value=>value.startsWith(`${selector} { --ui-`));
+  const tokens=Object.fromEntries([...line.matchAll(/(--[\w-]+):([^;]+);/g)].map(match=>[match[1],match[2].trim()]));
+  expect(tokens).toEqual(workspaceThemeStyle('board',mode));
+ }
+});
+
+test('idle connector handles are filled with the theme panel on both canvas modes',async()=>{
+ const {drawConnectorHandles,setCanvasUiPalette}=await import('../draw/renderer.ts');
+ const shape={id:'shape',type:'rectangle',x:20,y:30,width:100,height:80,stroke:'#FFFFFF',strokeWidth:2,fill:'transparent',fillStyle:'none'};
+ for(const light of [true,false]){
+  const p=workspacePalette('board',light?'light':'dark');setCanvasUiPalette(p);
+  const fills=[];const ctx=new Proxy({fill(){fills.push(this.fillStyle);}},{get:(o,k)=>k in o?o[k]:()=>{}});
+  drawConnectorHandles(ctx,shape,1,undefined,light);
+  expect(fills).toEqual(Array(4).fill(p.panel));
+ }
+ setCanvasUiPalette(null);
 });
