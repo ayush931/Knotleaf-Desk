@@ -248,34 +248,44 @@ export function getElementAnchors(el: CanvasElement): { anchor: AnchorPosition; 
 // --- Text helpers -------------------------------------------------------------
 
 /** Greedy word wrap that also breaks words longer than the available width. */
-export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const out: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    if (paragraph === "") {
-      out.push("");
+function wrapParagraph(text: string, maxWidth: number, measure: (value: string, start: number) => number) {
+  const rows: {content: string; start: number}[] = [];
+  let start = 0, width = 0;
+  const flush = (end: number) => {
+    rows.push({content: text.slice(start, end).trimEnd(), start});
+    start = end;
+    width = 0;
+  };
+  for (const token of text.matchAll(/\s+|\S+/g)) {
+    const word = token[0], offset = token.index;
+    const size = measure(word, offset);
+    if (/^\s/.test(word)) {
+      width += size;
       continue;
     }
-    let line = "";
-    for (const word of paragraph.split(/(\s+)/)) {
-      if (word === "") continue;
-      const candidate = line + word;
-      if (ctx.measureText(candidate.trimEnd()).width <= maxWidth || line === "") {
-        line = candidate;
-        // Hard-break a single token that is wider than the box.
-        while (ctx.measureText(line.trimEnd()).width > maxWidth && line.length > 1) {
-          let cut = line.length - 1;
-          while (cut > 1 && ctx.measureText(line.slice(0, cut)).width > maxWidth) cut--;
-          out.push(line.slice(0, cut));
-          line = line.slice(cut);
-        }
-      } else {
-        out.push(line.trimEnd());
-        line = word.trimStart();
-      }
+    if (width && width + size > maxWidth && text.slice(start, offset).trim()) flush(offset);
+    if (size <= maxWidth) {
+      width += size;
+      continue;
     }
-    out.push(line.trimEnd());
+    // Hard-wrap only oversized words, including those following another word.
+    let index = offset;
+    const characters = typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter().segment(word), part => part.segment)
+      : Array.from(word);
+    for (const char of characters) {
+      const advance = measure(char, index);
+      if (index > start && width + advance > maxWidth) flush(index);
+      width += advance;
+      index += char.length;
+    }
   }
-  return out;
+  flush(text.length);
+  return rows;
+}
+
+export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  return text.split("\n").flatMap(line => wrapParagraph(line, maxWidth, value => ctx.measureText(value).width).map(row => row.content));
 }
 
 /** Truncates a string with an ellipsis so it fits within maxWidth. */
@@ -347,11 +357,11 @@ export function layoutDocument(
   text: string,
   baseFontSize: number,
   family: FontFamily,
-  formatting: TextFormatting & { textBox?: boolean; isDocCard?: boolean; width?: number } = {}
+  formatting: TextFormatting & { textBox?: boolean; isDocCard?: boolean; width?: number; literal?: boolean } = {}
 ): DocumentLayout {
   const wraps = formatting.textBox || formatting.isDocCard;
   const rawLines = text.split("\n");
-  const orderedPrefixes = rawLines.map(raw => raw.trimStart().match(ORDERED_LIST_PREFIX));
+  const orderedPrefixes = rawLines.map(raw => formatting.literal ? null : raw.trimStart().match(ORDERED_LIST_PREFIX));
   const numberOffsets = new Map<number, number>();
   const markerSize = listNumberFontSize(baseFontSize);
   orderedPrefixes.forEach((ordered, index) => {
@@ -372,10 +382,13 @@ export function layoutDocument(
   let currentY = 0;
   let maxLineWidth = 0;
 
+  let nextOffset = 0;
   for (let i = 0; i < rawLines.length; i++) {
+    const rangeStart = nextOffset;
+    nextOffset += rawLines[i].length + 1;
     const raw = rawLines[i];
-    const leadingSpaces = raw.match(/^[ \t]*/)?.[0].length || 0;
-    const indentLevel = documentIndent(raw);
+    const leadingSpaces = formatting.literal ? 0 : raw.match(/^[ \t]*/)?.[0].length || 0;
+    let indentLevel = formatting.literal ? 0 : documentIndent(raw);
     const trimmedStart = raw.slice(leadingSpaces);
     const trimmed = trimmedStart.trimEnd();
     const ordered = orderedPrefixes[i];
@@ -391,7 +404,9 @@ export function layoutDocument(
     let lineHeight = baseFontSize * LINE_HEIGHT;
 
     let match: RegExpMatchArray | null = null;
-    if (trimmedStart.startsWith("# ")) {
+    if (formatting.literal) {
+      content = raw;
+    } else if (trimmedStart.startsWith("# ")) {
       type = "h1";
       prefixLength = 2;
       content = trimmedStart.slice(2);
@@ -480,40 +495,45 @@ export function layoutDocument(
       lineHeight = baseFontSize * LINE_HEIGHT;
     }
 
-    let measuredContentWidth = content.length * fontSize * 0.6;
-    if (ctx) {
-      setFont(ctx, fontSize, family, fontWeight, isItalic);
-      measuredContentWidth = ctx.measureText(content).width;
+    // Ordinary leading spaces belong to the text. Only list markers use a gutter.
+    if (type === "normal") {
+      content = raw;
+      indentLevel = 0;
     }
-
+    const contentStart = rangeStart + raw.length - content.length;
     const indentPx = indentLevel * 18;
     const listTextOffset = type === "number" ? numberOffsets.get(indentLevel) :
       type.startsWith("todo-") ? TODO_TEXT_OFFSET :
       type.startsWith("bullet-") ? BULLET_TEXT_OFFSET : undefined;
     const gutterPx = listTextOffset ?? (type === "quote" ? 18 : 0);
-    const available = Math.max(16,(formatting.width||240)-indentPx-gutterPx);
-    const measureContext=ctx||{measureText:(value:string)=>({width:value.length*fontSize*0.6})} as CanvasRenderingContext2D;
-    let pieces=wraps?wrapText(measureContext,content,available):[content];
-    const contentStart = leadingSpaces + prefixLength;
-    if(wraps && ctx && formatting.textRanges?.length){
-      pieces=[];let piece="", width=0, offset=rawLines.slice(0,i).reduce((n,l)=>n+l.length+1,0)+contentStart;
-      ctx.save();
-      for(const char of content){const st=rangeStyleAt(formatting.textRanges,offset);setFont(ctx,st.fontSize||fontSize,st.fontFamily||family,(st.bold??formatting.bold)?700:500,st.italic??formatting.italic);const w=ctx.measureText(char).width;
-        if(piece&&width+w>available){pieces.push(piece);piece="";width=0;}piece+=char;width+=w;offset+=char.length;
+    const available = Math.max(1, (formatting.width || 240) - indentPx - gutterPx);
+    if (ctx) setFont(ctx, fontSize, family, fontWeight, isItalic);
+    const measure = (value: string, start: number) => {
+      if (!ctx) return value.length * fontSize * 0.6;
+      if (!formatting.textRanges?.length) return ctx.measureText(value).width;
+      let width = 0, offset = contentStart + start;
+      for (const char of value) {
+        const style = rangeStyleAt(formatting.textRanges, offset);
+        setFont(ctx, style.fontSize || fontSize, style.fontFamily || family,
+          (style.bold ?? formatting.bold) ? 700 : 500, style.italic ?? formatting.italic);
+        width += ctx.measureText(char).width;
+        offset += char.length;
       }
-      pieces.push(piece);ctx.restore();
-    }
-    for(let piece=0;piece<pieces.length;piece++){
-      const rangeStart=rawLines.slice(0,i).reduce((n,l)=>n+l.length+1,0);
-      const rangeSize=Math.max(fontSize,...(formatting.textRanges||[]).filter(r=>r.start<rangeStart+raw.length&&r.end>rangeStart).map(r=>r.style.fontSize||fontSize));
-      lineHeight=Math.max(lineHeight,rangeSize*LINE_HEIGHT);
-      const lineWidth=indentPx+gutterPx+(wraps?measureContext.measureText(pieces[piece]).width:measuredContentWidth);
-      let richWidth=lineWidth;
-      if(ctx&&formatting.textRanges?.length){let offset=rangeStart+contentStart+pieces.slice(0,piece).reduce((n,p)=>n+p.length,0);richWidth=indentPx+gutterPx;ctx.save();for(const char of pieces[piece]){const st=rangeStyleAt(formatting.textRanges,offset);setFont(ctx,st.fontSize||fontSize,st.fontFamily||family,(st.bold??formatting.bold)?700:500,st.italic??formatting.italic);richWidth+=ctx.measureText(char).width;offset+=char.length;}ctx.restore();}
-      maxLineWidth=Math.max(maxLineWidth,richWidth);
-      const pieceType: DocLine["type"] = piece === 0 ? type : type === "quote" ? "quote" : "normal";
-      lines.push({sourceOffset:rangeStart+contentStart+pieces.slice(0,piece).reduce((n,p)=>n+p.length,0),raw,sourceLine:i,type:pieceType,content:pieces[piece],prefix:piece===0?prefix:undefined,indentLevel,listTextOffset,fontSize,fontWeight,isItalic,isStrikethrough,lineHeight,yOffset:currentY,width:richWidth});
-      currentY+=lineHeight;
+      return width;
+    };
+    const pieces = wraps ? wrapParagraph(content, available, measure) : [{content, start: 0}];
+    for (const piece of pieces) {
+      const sourceOffset = contentStart + piece.start;
+      const height = (formatting.textRanges || []).reduce((max, range) =>
+        range.start < sourceOffset + piece.content.length && range.end > sourceOffset
+          ? Math.max(max, (range.style.fontSize || fontSize) * LINE_HEIGHT) : max, lineHeight);
+      const width = indentPx + gutterPx + measure(piece.content, piece.start);
+      maxLineWidth = Math.max(maxLineWidth, width);
+      const first = piece.start === 0;
+      lines.push({sourceOffset, raw, sourceLine: i, type: first || type === "quote" ? type : "normal",
+        content: piece.content, prefix: first ? prefix : undefined, indentLevel, listTextOffset,
+        fontSize, fontWeight, isItalic, isStrikethrough, lineHeight: height, yOffset: currentY, width});
+      currentY += height;
     }
   }
 
@@ -1355,19 +1375,7 @@ export function arrowLabelLayout(text: string, at: Point, supplied?: CanvasRende
   const cached = cache.values.get(text);
   if (cached) return {...cached,bounds:{minX:at.x-cached.width/2,minY:at.y-cached.height/2,maxX:at.x+cached.width/2,maxY:at.y+cached.height/2}};
   measure.save(); setFont(measure, ARROW_LABEL_FONT_SIZE, "sans", 600); measure.fontKerning = "none";
-  const lines: string[] = [];
-  // Break long tokens incrementally, so pasted URLs do not require quadratic scans.
-  for (const paragraph of text.split("\n")) {
-    let line = "";
-    for (const char of paragraph) {
-      if (line && measure.measureText(line + char).width > 240) {
-        const space = line.lastIndexOf(" ");
-        if (space > 0) { lines.push(line.slice(0, space).trimEnd()); line = line.slice(space + 1) + char; }
-        else { lines.push(line); line = char; }
-      } else line += char;
-    }
-    lines.push(line.trimEnd());
-  }
+  const lines = wrapText(measure, text, 240);
   const contentWidth = lines.reduce((width, line) => Math.max(width, measure.measureText(line).width), 24);
   measure.restore();
   const width = contentWidth + 24, height = Math.max(1, lines.length) * ARROW_LABEL_LINE_HEIGHT + 12;
@@ -1544,7 +1552,7 @@ function drawText(ctx: CanvasRenderingContext2D, el: CanvasElement, codeScroll?:
 
   // Draw lines
   ctx.save();
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "alphabetic";
 
   for (const line of layout.lines) {
     ctx.textAlign = "left";
@@ -1755,58 +1763,16 @@ function drawSticky(ctx: CanvasRenderingContext2D, el: CanvasElement) {
   const size = fontSize || 14;
   setFont(ctx, size, el.fontFamily || "sans", el.bold ? 700 : 500, el.italic);
   ctx.fillStyle = el.stroke || "#1E293B";
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "alphabetic";
   ctx.textAlign = el.textAlign || "left";
-  if (el.textRanges?.length) {
-    const available = Math.max(20, width - 24);
-    const family = el.fontFamily || "sans";
-    const paragraphs = (text || "").split("\n");
-    let offset = 0;
-    let ly = y + 12;
-    for (const para of paragraphs) {
-      let piece = "";
-      let pieceStart = offset;
-      let pieceWidth = 0;
-      let pieceMaxSize = size;
-      const flush = () => {
-        const lh = pieceMaxSize * LINE_HEIGHT;
-        if (ly + lh <= y + height) {
-          drawStyledText(ctx, piece, el.textAlign === "center" ? x + width / 2 : el.textAlign === "right" ? x + width - 12 : x + 12, ly, size, el, pieceStart);
-        }
-        ly += lh;
-      };
-      for (const char of para) {
-        const st = rangeStyleAt(el.textRanges, offset);
-        const charSize = st.fontSize || size;
-        setFont(ctx, charSize, st.fontFamily || family, (st.bold ?? el.bold) ? 700 : 500, st.italic ?? el.italic);
-        const w = ctx.measureText(char).width;
-        if (piece && pieceWidth + w > available) {
-          flush();
-          piece = "";
-          pieceStart = offset;
-          pieceWidth = 0;
-          pieceMaxSize = size;
-        }
-        piece += char;
-        pieceWidth += w;
-        pieceMaxSize = Math.max(pieceMaxSize, charSize);
-        offset += char.length;
-      }
-      flush();
-      offset += 1;
-    }
-    ctx.restore();
-    return;
-  }
-  const lines = wrapText(ctx, text || "", Math.max(20, width - 24));
-  const lineHeight = size * LINE_HEIGHT;
-  let sourceOffset=0;
-  lines.forEach((line, i) => {
-    sourceOffset=text.indexOf(line,sourceOffset);
-    const ly = y + 12 + i * lineHeight;
-    if (ly + lineHeight <= y + height) drawStyledText(ctx, line, el.textAlign === "center" ? x + width / 2 : el.textAlign === "right" ? x + width - 12 : x + 12, ly, size, el, sourceOffset);
-    sourceOffset+=line.length;
+  const layout = layoutDocument(ctx, text, size, el.fontFamily || "sans", {
+    ...el, literal: true, textBox: true, width: width - 24,
   });
+  const anchor = el.textAlign === "center" ? x + width / 2 : el.textAlign === "right" ? x + width - 12 : x + 12;
+  for (const line of layout.lines) {
+    const top = y + 12 + line.yOffset;
+    if (top + line.lineHeight <= y + height) drawStyledText(ctx, line.content, anchor, top, size, el, line.sourceOffset);
+  }
   ctx.restore();
 }
 
