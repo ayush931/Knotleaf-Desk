@@ -1055,7 +1055,7 @@ export class CanvasEngine {
     // Strip a dangling empty auto-generated list marker on the final line when committing after blur.
     if (!preview && (info.kind === "new-text" || info.kind === "text")) {
       const lines = text.split("\n");
-      if (lines.length > 1 && /^[ \t]*(?:(?:[-*+]\s+)?\[\s*[xX]?\s*\]|\d+\.|--|->|[•○▪■◆◇–→▸*\-+])[ \t]+$/.test(lines[lines.length - 1])) {
+      if (lines.length > 1 && /^[ \t]*(?:(?:[-*+]\s+)?\[\s*[xX]?\s*\]|\d+[.)]|--|->|[•○▪■◆◇–→▸*\-+])[ \t]+$/.test(lines[lines.length - 1])) {
         text = lines.slice(0, -1).join("\n");
       }
     }

@@ -22,6 +22,8 @@ import { fontCssStack } from "@/draw/fonts";
 import { normalizeNoteColor, normalizeNoteFont } from "./notesDocument";
 import {
   Extension,
+  InputRule,
+  wrappingInputRule,
   getSchema,
   type JSONContent,
   type Editor,
@@ -259,6 +261,43 @@ export function notesToSafeHtml(value: string, options: { deferImages?: boolean 
   if(options.deferImages)host.querySelectorAll('img').forEach((image,index)=>{const src=imageSources[index];if(src)image.setAttribute('data-markdown-image-src',src);});
   return host.innerHTML;
 }
+/** List shortcuts the editor lacks by default: "1) ", "• " and a checkbox typed inside a bullet ("- [ ] "). */
+const NoteListShortcuts = Extension.create({
+  name: "noteListShortcuts",
+  priority: 200,
+  addInputRules() {
+    const { orderedList, bulletList } = this.editor.schema.nodes;
+    return [
+      wrappingInputRule({
+        find: /^\s*(\d+)\)\s$/,
+        type: orderedList,
+        getAttributes: match => ({ start: Number(match[1]) }),
+        joinPredicate: (match, node) => node.childCount + node.attrs.start === Number(match[1]),
+      }),
+      wrappingInputRule({ find: /^\s*•\s$/, type: bulletList }),
+      new InputRule({
+        find: /^\[([ xX]?)\]\s$/,
+        handler: ({ state, range, match, chain }) => {
+          const { $from } = state.selection;
+          if ($from.node(-1)?.type.name !== "listItem" || $from.index(-1) !== 0) return null;
+          // Only the typed item changes: lift it out of a longer list so earlier bullets stay bullets.
+          const shared = $from.node(-2).childCount > 1;
+          if (shared && $from.depth > 3) return null;
+          // Lift before deleting: liftListItem misreads positions after an earlier edit in the same transaction.
+          const edit = shared
+            ? chain().liftListItem("listItem").command(({ tr }) => {
+                const start = tr.selection.$from.start();
+                tr.delete(start, start + range.to - range.from);
+                return true;
+              }).wrapInList("taskList")
+            : chain().deleteRange(range).toggleTaskList();
+          edit
+            .updateAttributes("taskItem", { checked: match[1].toLowerCase() === "x" }).run();
+        },
+      }),
+    ];
+  },
+});
 export function richNotesExtensions() {
   return [
     StarterKit.configure({
@@ -295,6 +334,7 @@ export function richNotesExtensions() {
     Markdown,
     TaskList,
     TaskItem.configure({ nested: true }),
+    NoteListShortcuts,
     TableKit,
     Image.configure({ allowBase64: true }),
     Placeholder.configure({

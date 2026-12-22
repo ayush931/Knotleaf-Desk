@@ -335,7 +335,7 @@ export interface DocumentLayout {
   totalHeight: number;
 }
 
-const ORDERED_LIST_PREFIX = /^(\d+\.)\s+/;
+const ORDERED_LIST_PREFIX = /^(\d+[.)])\s+/;
 const BULLET_TEXT_OFFSET = 14;
 const TODO_TEXT_OFFSET = 20;
 export const LIST_MARKER_GAP = 6;
