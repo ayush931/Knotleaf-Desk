@@ -34,6 +34,12 @@ export function saveRoomHostAccess(
     return false;
   }
 }
+/** Follow the server's deadline when it is later than the one saved with the token. */
+export function extendRoomHostAccess(id: string, expiresAt: number): void {
+  const token = getRoomHostAccess(id);
+  if (token && Number.isFinite(expiresAt) && (memory.get(id)?.expiresAt ?? 0) < expiresAt)
+    saveRoomHostAccess(id, token, new Date(expiresAt).toISOString());
+}
 export function getRoomHostAccess(id: string): string | undefined {
   if (!isRoomBoardId(id)) return;
   const cached = memory.get(id);

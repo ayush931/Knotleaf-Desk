@@ -56,7 +56,7 @@ Copy your actual `DATABASE_URL` from the ignored local `.env` into Render's secr
 
 Render provides `PORT`; leave it unset. Docker runtime starts `node server/web.mjs`. If using Render's native Node runtime instead, install/build with `bun install --frozen-lockfile && bun run build`, start `bun start`, and use Node 24. Health check: `/api/collaboration-health`.
 
-Free Render services can sleep. Sleeping/restarting interrupts live sessions, even though Neon preserves confirmed saves. No paid disk is required: `/tmp/knotleaf-rooms` contains only ephemeral recovery copies. Export any room content you want to retain before its 24-hour deadline. Recovery files without an authoritative room record are removed and cannot renew a room. Run one hub replica: PostgreSQL stores snapshots, but does not distribute live Yjs or signaling events between independent hubs.
+Free Render services can sleep. Sleeping/restarting interrupts live sessions, even though Neon preserves confirmed saves. No paid disk is required: `/tmp/knotleaf-rooms` contains only ephemeral recovery copies. Export any room content you want to retain before its 365-day deadline. Recovery files without an authoritative room record are removed and cannot renew a room. Run one hub replica: PostgreSQL stores snapshots, but does not distribute live Yjs or signaling events between independent hubs.
 
 ## 3. Neon data and migrations
 
@@ -127,7 +127,7 @@ After deployment, test on two devices on different networks: edit canvas/code/no
 
 ## Room retention
 
-All rooms, including previously created rooms, have a fixed 24-hour lifetime based on their original creation timestamp. Activity never renews it. PostgreSQL reads/writes and local disk reads enforce the deadline, both WebSocket services close active sessions at expiry, and startup/minute cleanup removes expired records and recovery files. The `Expire rooms` GitHub Actions workflow calls the hub cleanup endpoint every 15 minutes so a sleeping Render host also gets cleanup requests; scheduled jobs can be delayed. Expired access is denied independently of cleanup timing. Personal boards remain; cached room copies and history are removed on expiry or the next app read. Unregistered legacy recovery files are removed rather than turned into fresh rooms.
+All rooms, including previously created rooms, have a fixed 365-day lifetime based on their original creation timestamp, even if nobody opens the link. `lib/roomExpiry.mjs` is the only place this is set. Activity never renews it. PostgreSQL reads/writes and local disk reads enforce the deadline, both WebSocket services close active sessions at expiry, and cleanup at startup and every six hours removes expired records and recovery files. The `Expire rooms` GitHub Actions workflow calls the hub cleanup endpoint daily so a sleeping Render host also gets cleanup requests; scheduled jobs can be delayed. Expired access is denied independently of cleanup timing. Personal boards remain; cached room copies and history are removed on expiry or the next app read. Unregistered legacy recovery files are removed rather than turned into fresh rooms.
 
 ### Call moderation and audio checks
 
@@ -138,6 +138,23 @@ Verify with separate browser profiles: create as host, join the invite as partic
 ## Optional account sign-in
 
 Configure account variables on the Next.js host, run `bun run auth:migrate` against its PostgreSQL database, and register the Google callback URI before enabling Google sign-in. See [account deployment and API contract](docs/auth.md). Account sessions are independent of the room host and do not change invite permissions.
+
+## Email invitations
+
+Set these server-only values on the **Next.js host** (Vercel), then redeploy. The room server does not need them unless it also serves the website.
+
+| Variable | Value |
+| --- | --- |
+| `SMTP_HOST` | Mail server host name. |
+| `SMTP_PORT` | `465` for TLS from the start. Any other port (default `587`) requires STARTTLS, except on localhost. |
+| `SMTP_USER`, `SMTP_PASS` | Mail account credentials. Gmail needs an app password. |
+| `SMTP_FROM` | Optional sender, e.g. `Knotleaf Desk <invites@example.com>`. Defaults to `SMTP_USER`; required if that is not an email address. |
+
+Until these are set, the app says email is not set up and offers the copy link. Your mail provider must allow the sender address; publish SPF and DKIM for your domain to stay out of spam folders.
+
+`/api/rooms/invite` requires an allowed origin, a signed-in account and the room's host token. Sending also requires a verified email address: Google accounts usually have one, and password accounts can request a verification email from the invite panel, and its link works only in a browser signed in to that account. Several aliases of one inbox (such as `name+tag@`) get one email. Notes cannot contain links, and web addresses in names and titles are broken up so mail apps don't link them. It therefore needs the account settings and room storage on the same host: `DATABASE_URL`, or the integrated server. A frontend that only proxies to a separate room server cannot confirm the host and returns an error. Links use `BETTER_AUTH_URL` (or `NEXT_PUBLIC_APP_URL`), never a request header.
+
+Limits count recipients, including failed attempts: 10 per request; 20 per hour and 50 per day for each account; 50 per day for each room; 5 per day to any one address from all senders together; 200 per day for the whole site. Verification emails have separate limits: 3 per hour and 5 per day for each address, 100 per day for the site. The site limit protects your domain if someone creates many accounts; it also means heavy use can pause invitations for everyone until midnight UTC. Change them in `server/invite-limits.mjs`. PostgreSQL keeps counts in `knotleaf_invite_counts` for about two days; without it they are held in memory. Recipient addresses are never stored or logged; the per-address count uses a hash keyed with `BETTER_AUTH_SECRET`.
 
 ## Fast room creation and short invites
 

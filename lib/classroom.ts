@@ -1,3 +1,4 @@
+import { ROOM_LIFETIME_TEXT } from "./roomExpiry.mjs";
 import { microphoneAudioConstraints, screenCaptureOptions } from "./callAudio";
 export type CallRole = "host" | "cohost" | "participant";
 export type ModerationAction =
@@ -135,7 +136,7 @@ export class ClassroomSession {
       const code=event?.code;
       if(code===4001||code===4003||code===1008||code===4004){
         this.terminal=true;
-        this.onError?.(code===4001?'This room expired after 24 hours.':code===4003?'You were removed from this call by a host or co-host.':code===4004?'This call session was resumed in another connection.':'The call server rejected the join. Check the room or retry.');
+        this.onError?.(code===4001?`This room expired after ${ROOM_LIFETIME_TEXT}.`:code===4003?'You were removed from this call by a host or co-host.':code===4004?'This call session was resumed in another connection.':'The call server rejected the join. Check the room or retry.');
         this.disconnectCall();return;
       }
       this.state.status='reconnecting';this.emit();

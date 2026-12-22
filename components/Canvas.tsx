@@ -32,6 +32,8 @@ import { isLightBackground } from "@/lib/background.mjs";
 import { useCanvasFocus } from "@/lib/useCanvasFocus";
 import { Classroom } from "./Classroom";
 import { CollaborationPanel } from "./CollaborationPanel";
+import { extendRoomHostAccess } from "@/lib/roomAccess";
+import { ROOM_LIFETIME_TEXT } from "@/lib/roomExpiry.mjs";
 import { CanvasEngine } from "@/draw/CanvasEngine";
 import { loadCanvasFonts, setFont, layoutDocument, uiAccent, arrowLabelLayout, arrowLabelColors, ARROW_LABEL_FONT_SIZE, ARROW_LABEL_LINE_HEIGHT } from "@/draw/renderer";
 import { fontCssStack } from "@/draw/fonts";
@@ -460,7 +462,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       session.onExpired = () => {
         setRoomMessages({ roomId: initialRoomId, selfId:session!.doc.clientID, messages: [] });
         clearTimeout(timer); deleteBoard(initialRoomId); refreshBoardsList();
-        setRoomStatus("expired"); setRoomReady(false); setRoomError("This room expired and was deleted after 24 hours.");
+        setRoomStatus("expired"); setRoomReady(false); setRoomError(`This room expired and was deleted after ${ROOM_LIFETIME_TEXT}.`);
         const next = { ...boardRef.current, elements: [], markdownNotes: "" };
         boardRef.current = next; setBoard(next); engine?.applyRemoteElements([]);
       };
@@ -468,6 +470,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
       session.onStatus = setRoomStatus;
       session.onRemote = (elements, markdownNotes, title, background) => {
         clearTimeout(timer); setRoomError("");
+        if (session?.expiresAt && session.expiresAt !== boardRef.current.roomExpiresAt) extendRoomHostAccess(initialRoomId, session.expiresAt);
         elements = [...elements, ...boardRef.current.elements.filter(isLocalAsset)].sort((a,b)=>a.zIndex-b.zIndex||a.id.localeCompare(b.id));
         const next = { ...boardRef.current, elements, markdownNotes, title, background, roomExpiresAt: session?.expiresAt };
         boardRef.current = next; setBoard(next); setSaveError(!saveBoard(next));
@@ -1018,6 +1021,8 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
   }, [inlineLayout, inlineText, inlinePlaceholder, selectedElement, zoom, splitBounds.width, splitBounds.height, notesWidth, notesHeight, viewMode, viewport, lightCanvas, inlineScreenX, inlineScreenY]);
 
   const inlineTextAlign = inlineText?.align ?? "left";
+  // A cached copy can hold an older deadline; show the date only once the room has synced.
+  const linkExpiresAt = initialRoomId && roomReady ? board.roomExpiresAt : undefined;
   const createSharedRoom = (openClassroom = false): Promise<void> => {
     if (boardRef.current.largeMarkdown) return Promise.reject(new Error("Large Markdown files stay on this device. Download the Markdown file to share it separately."));
     if (creatingRoomRef.current) return creatingRoomRef.current;
@@ -1209,7 +1214,7 @@ export function Canvas({ initialRoomId }: { initialRoomId?: string }) {
           onFocusCanvas={toggleFocus}
           onBeforeRefresh={prepareRefresh}
           recording={recording}
-          collaboration={<><Classroom key={`classroom:${initialRoomId || "personal"}`} roomId={initialRoomId} roomChat={initialRoomId ? roomChat : undefined} onName={name => sessionRef.current?.setName(name)} onRecordingChange={setRecording} uiHidden={focusMode} onCreateRoom={() => createSharedRoom(true)} onJoinRoom={id=>router.push(`/canvas/${id}?classroom=1`)} /><CollaborationPanel key={`collaboration:${initialRoomId || "personal"}`} roomChat={roomChat} roomId={initialRoomId} onLeave={handleLeaveRoom} status={roomStatus} people={people} onName={name => sessionRef.current?.setName(name)} onJoin={(id,openCall) => router.push(`/canvas/${id}${openCall?"?classroom=1":""}`)} onCreate={() => createSharedRoom()} /></>}
+          collaboration={<><Classroom key={`classroom:${initialRoomId || "personal"}`} roomId={initialRoomId} expiresAt={linkExpiresAt} roomChat={initialRoomId ? roomChat : undefined} onName={name => sessionRef.current?.setName(name)} onRecordingChange={setRecording} uiHidden={focusMode} onCreateRoom={() => createSharedRoom(true)} onJoinRoom={id=>router.push(`/canvas/${id}?classroom=1`)} /><CollaborationPanel key={`collaboration:${initialRoomId || "personal"}`} roomChat={roomChat} roomId={initialRoomId} expiresAt={linkExpiresAt} onLeave={handleLeaveRoom} status={roomStatus} people={people} onName={name => sessionRef.current?.setName(name)} onJoin={(id,openCall) => router.push(`/canvas/${id}${openCall?"?classroom=1":""}`)} onCreate={() => createSharedRoom()} /></>}
           title={board.title}
           saveError={saveError}
           onRetrySave={() => persist(boardRef.current)}

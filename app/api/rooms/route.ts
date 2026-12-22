@@ -1,17 +1,14 @@
 import { frontendRoomStore, createFrontendRoom } from "@/server/frontend-rooms.mjs";
 import { isValidElement } from "@/lib/elementValidation.mjs";
 import { sharedElements } from '@/lib/localAssets.mjs';
+import { requestOrigins } from '@/server/request-origins';
 import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 // Frontend and hub share durable room storage; proxy only when this frontend has no database.
 export async function POST(request: NextRequest) {
   const origin = request.headers.get('origin');
-  const allowed = new Set([request.nextUrl.origin]);
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    try { allowed.add(new URL(process.env.NEXT_PUBLIC_APP_URL).origin); } catch { /* Ignore invalid configuration. */ }
-  }
-  if (!origin || !allowed.has(origin)) return NextResponse.json({ error:'Create rooms from this website.' },{status:403});
+  if (!origin || !requestOrigins(request).has(origin)) return NextResponse.json({ error:'Create rooms from this website.' },{status:403});
   const endpoint = process.env.NEXT_PUBLIC_COLLAB_URL;
   if (!endpoint) return NextResponse.json({error:'Run bun dev/start for local sharing, or configure NEXT_PUBLIC_COLLAB_URL with your room server.'},{status:503});
   try {

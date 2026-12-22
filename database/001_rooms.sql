@@ -13,3 +13,12 @@ ALTER TABLE knotleaf_rooms ADD COLUMN IF NOT EXISTS share_url text;
 CREATE INDEX IF NOT EXISTS knotleaf_rooms_created_at_idx ON knotleaf_rooms (created_at);
 
 ALTER TABLE knotleaf_rooms ADD COLUMN IF NOT EXISTS host_token_hash text;
+
+
+-- Email invitation limits. Counts only: recipient addresses are never stored.
+CREATE TABLE IF NOT EXISTS knotleaf_invite_counts (
+  scope_key text NOT NULL,
+  window_start timestamptz NOT NULL,
+  sent integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (scope_key, window_start)
+);

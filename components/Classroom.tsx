@@ -29,6 +29,7 @@ import {
 } from "@/lib/roomConnection";
 import { ClassroomAudioSource } from "./ClassroomAudioSource";
 import { getRoomHostAccess } from "@/lib/roomAccess";
+import { roomLinkLifetime } from "@/lib/roomExpiry.mjs";
 import { CallParticipants, type CallParticipant } from "./CallParticipants";
 import { CallMediaRequests } from "./CallMediaRequests";
 import { useCallSpeaking } from "./useCallSpeaking";
@@ -71,6 +72,7 @@ function PeerAudio({ stream, name }: { stream: MediaStream; name: string }) {
 }
 export function Classroom({
   roomId,
+  expiresAt,
   onCreateRoom,
   onJoinRoom,
   onRecordingChange,
@@ -81,6 +83,7 @@ export function Classroom({
   roomChat?: RoomChatProps;
   onName?: (name: string) => void;
   roomId?: string;
+  expiresAt?: number;
   uiHidden?: boolean;
   onCreateRoom?: () => Promise<void>;
   onJoinRoom?: (id: string) => void | Promise<void>;
@@ -548,6 +551,9 @@ export function Classroom({
                     {(copyStatus.link === inviteLink && copyStatus.message) ||
                       "Anyone with this link can edit the board and notes and join the call."}
                   </p>
+                  <p className="text-[11px] text-neutral-400">
+                    {roomLinkLifetime(expiresAt)}
+                  </p>
                 </div>
               )}
               {!roomId ? (
@@ -556,6 +562,7 @@ export function Classroom({
                     Create a shared room to invite others, edit together and
                     join a call.
                   </p>
+                  <p className="text-xs text-neutral-500">{roomLinkLifetime()}</p>
                   {onCreateRoom && (
                     <button
                       disabled={!!busy}

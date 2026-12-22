@@ -3,7 +3,7 @@
   "info": {
     "title": "Knotleaf room creation",
     "version": "1.0.0",
-    "description": "Rooms expire 24 hours after creation. Frontend uses its configured room PostgreSQL directly, otherwise proxies to the hub. Short /r/CODE and /v/CODE pages encode the full room UUID and perform no shortening-service request or redirect. Both frontend and hub must use the same room database."
+    "description": "Rooms expire 365 days after creation. Frontend uses its configured room PostgreSQL directly, otherwise proxies to the hub. Short /r/CODE and /v/CODE pages encode the full room UUID and perform no shortening-service request or redirect. Both frontend and hub must use the same room database."
   },
   "servers": [
     {
@@ -209,6 +209,317 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms/invite": {
+      "get": {
+        "operationId": "getInviteStatus",
+        "description": "Whether this visitor can email invitations. Reveals no settings.",
+        "responses": {
+          "200": {
+            "description": "Status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "accounts": {
+                      "type": "boolean"
+                    },
+                    "supported": {
+                      "type": "boolean"
+                    },
+                    "signedIn": {
+                      "type": "boolean"
+                    },
+                    "verified": {
+                      "type": "boolean",
+                      "description": "Whether the signed-in account can send."
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "accounts",
+                    "supported",
+                    "signedIn",
+                    "verified"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "previewOrSendInvite",
+        "description": "Requires an allowed Origin and a session cookie, checked before the body is read. The link and expiry date are built on the server. Each recipient gets a separate message.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "preview",
+                      "send",
+                      "verify"
+                    ],
+                    "description": "verify emails a confirmation link to the signed-in account and needs only roomId. preview and send also need kind and hostToken; send needs recipients and a verified account."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "invite",
+                      "reminder"
+                    ]
+                  },
+                  "roomId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "hostToken": {
+                    "type": "string",
+                    "description": "Private creator capability. Send only in this body."
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Plain text. Links are refused."
+                  },
+                  "recipients": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "description": "Up to 10 different addresses. Required to send; ignored for a preview."
+                  }
+                },
+                "required": [
+                  "action",
+                  "roomId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview, verification result, or one result per recipient. Check each status: a 200 can include failures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string"
+                        },
+                        "html": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "html"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "email": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "sent",
+                                  "rejected",
+                                  "failed",
+                                  "unconfirmed"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "email",
+                              "status"
+                            ]
+                          }
+                        },
+                        "combined": {
+                          "type": "integer",
+                          "description": "How many submitted addresses were left out because they reach the same inbox as another one in this request."
+                        }
+                      },
+                      "required": [
+                        "results"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "verified"
+                      ],
+                      "properties": {
+                        "verified": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields or addresses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin not allowed, not the room host, or email address not verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Room expired or missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Send limit reached; see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email, accounts or host verification unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
                     "error": {
                       "type": "string"
                     }

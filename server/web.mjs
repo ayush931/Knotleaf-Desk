@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import next from 'next';
 import { createCollaborationServer } from './collaboration.mjs';
+import { createRoomStore } from './database.mjs';
+import { shareRoomStore } from './shared-room-store.mjs';
 import { canonicalAuthPageURL } from '../lib/authOrigin.mjs';
 
 if (fs.existsSync('.env') && process.loadEnvFile) process.loadEnvFile('.env');
@@ -42,7 +44,9 @@ const server = http.createServer((request, response) => {
   if (request.url === '/api/collaboration-health') { response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); response.end(JSON.stringify({ features: ['paint-images', 'background-fills'], collaboration: true, websocketUrl: '/collaboration', storage: process.env.DATABASE_URL ? 'database' : 'local' })); return; }
   handler(request, response).catch(error => { console.error(error); if (!response.headersSent) response.writeHead(500); response.end('Unable to load Whiteboard'); });
 });
-const collaboration = createCollaborationServer({ httpServer: server, pathPrefix: '/collaboration/', directory: process.env.COLLAB_DATA_DIR || path.resolve('.collab-data'), origins: (process.env.COLLAB_ORIGINS || '').split(',').filter(Boolean) });
+const directory = process.env.COLLAB_DATA_DIR || path.resolve('.collab-data');
+const roomStore = shareRoomStore(createRoomStore(process.env.DATABASE_URL, directory));
+const collaboration = createCollaborationServer({ httpServer: server, pathPrefix: '/collaboration/', directory, roomStore, origins: (process.env.COLLAB_ORIGINS || '').split(',').filter(Boolean) });
 server.on('upgrade', (request, socket, head) => {
   if (!(request.url || '').startsWith('/collaboration/') && !(request.url || '').startsWith('/classroom/')) web.getUpgradeHandler()(request, socket, head);
 });

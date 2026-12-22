@@ -5,7 +5,7 @@ import { normalizeBackground } from '../lib/background.mjs';
 import * as Y from 'yjs';
 import { randomUUID } from 'node:crypto';
 import { isValidElement } from '../lib/elementValidation.mjs';
-import { ROOM_LIFETIME_MS } from '../lib/roomExpiry.mjs';
+import { ROOM_LIFETIME_HOURS, ROOM_LIFETIME_MS } from '../lib/roomExpiry.mjs';
 import { validRoomId } from './database.mjs';
 export async function createStoredRoom(store, board, base) {
   if (!board || typeof board.title !== 'string' || (board.markdownNotes !== undefined && typeof board.markdownNotes !== 'string') || !Array.isArray(board.elements) || !board.elements.every(isValidElement)) throw new Error('Invalid board content');
@@ -42,7 +42,7 @@ export function handleRoomHttp(request, response, { store, origins, appUrl, clea
   if (request.method === 'OPTIONS') { response.setHeader('Access-Control-Allow-Methods','POST, OPTIONS'); response.setHeader('Access-Control-Allow-Headers','Content-Type'); reply(204,{}); return true; }
   if (request.method !== 'POST') { reply(405,{error:'Use POST to create a room.'}); return true; }
   if (pathname === '/api/rooms/cleanup') {
-    void (async () => { try { const deleted = cleanupExpired ? await cleanupExpired() : (await store.purgeExpired()).length; reply(200, { deleted, lifetimeHours: 24 }); } catch { reply(503, { error: 'Room expiry cleanup failed; retry shortly.' }); } })();
+    void (async () => { try { const deleted = cleanupExpired ? await cleanupExpired() : (await store.purgeExpired()).length; reply(200, { deleted, lifetimeHours: ROOM_LIFETIME_HOURS }); } catch { reply(503, { error: 'Room expiry cleanup failed; retry shortly.' }); } })();
     return true;
   }
   void (async () => {

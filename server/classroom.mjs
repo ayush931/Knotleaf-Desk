@@ -1,6 +1,8 @@
 import { randomUUID, randomBytes, createHmac } from "node:crypto";
 import { WebSocketServer } from "ws";
 import { validRoomId } from "./database.mjs";
+import { setDeadlineTimer } from "../lib/deadlineTimer.mjs";
+import { ROOM_LIFETIME_MS, ROOM_LIFETIME_TEXT } from "../lib/roomExpiry.mjs";
 export function classroomIceConfig(id, env = process.env) {
   const iceServers = [];
   const stun = (env.STUN_URLS || "")
@@ -86,15 +88,11 @@ export function attachClassroomServer(
       const expires = stored.expiresAt
         ? new Date(stored.expiresAt).getTime()
         : NaN;
-      const expiryTimer = Number.isFinite(expires)
-        ? setTimeout(
-            () => {
-              ws.removeAllListeners("message");
-              ws.close(4001, "Room expired after 24 hours");
-            },
-            Math.max(0, expires - Date.now()),
-          )
-        : undefined;
+      // A missing deadline (NaN) never fires.
+      const expiryTimer = setDeadlineTimer(() => {
+        ws.removeAllListeners("message");
+        ws.close(4001, `Room expired after ${ROOM_LIFETIME_TEXT}`);
+      }, expires);
       ws.on("pong", () => {
         alive = true;
       });
@@ -282,7 +280,7 @@ export function attachClassroomServer(
             send(target.socket, { type: "moderation", action, by: actor.name });
           }
           else if (action === "remove") {
-            if(target.resumeToken)revoked.set(target.resumeToken,{roomId,expiresAt:Number.isFinite(expires)?expires:Date.now()+86400000});
+            if(target.resumeToken)revoked.set(target.resumeToken,{roomId,expiresAt:Number.isFinite(expires)?expires:Date.now()+ROOM_LIFETIME_MS});
             clearTimeout(target.disconnectTimer);
             room.delete(target.id);
             send(target.socket, {
@@ -350,7 +348,7 @@ export function attachClassroomServer(
       ws.on("error", () => {});
       ws.on("close", (code) => {
         clearTimeout(deadline);
-        clearTimeout(expiryTimer);
+        expiryTimer.cancel();
         clearInterval(heartbeat);
         const room = rooms.get(roomId);
         if (joined && room?.has(id)&&room.get(id).socket===ws) {
@@ -369,7 +367,7 @@ export function attachClassroomServer(
       for (const peer of rooms.get(id)?.values() || []) {
         clearTimeout(peer.disconnectTimer);
         peer.socket.removeAllListeners("message");
-        peer.socket.close(4001, "Room expired after 24 hours");
+        peer.socket.close(4001, `Room expired after ${ROOM_LIFETIME_TEXT}`);
       }
       rooms.delete(id);
     },

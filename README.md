@@ -24,7 +24,7 @@ An open-source, local-first whiteboard and visual notebook. Draw diagrams, conne
 - **Exports without watermarks:** PNG at 1x/2x/3x, SVG vectors, editable draw.io diagrams, portable .knotleaf projects, canvas/notes/combined PDFs, legacy JSON and Markdown. Export the whole board or just the selected elements; PNG/SVG support transparent backgrounds. Copy the canvas or selected elements directly as a PNG image.
 - **Code on the canvas:** C creates an inline editable code card. Language detection updates as you type, with subtle highlighting, Tab indentation and a language override. Fenced code in notes highlights live as you type, including unfinished code blocks; Markdown preview uses the same restrained colours. No popup editor or code execution service. Shared code uses character-level CRDT merging.
 - **Live calls:** native WebRTC video/audio, screen sharing and chat for small groups, with your own signaling server; local screen recordings download to your computer. No video-service subscription. Optional self-hosted coturn handles restrictive networks; see [DEPLOYMENT.md](DEPLOYMENT.md).
-- **Collaboration rooms:** share an invite link, edit shapes and Markdown together, see presence and canvas cursors, and reconnect with CRDT updates. The included WebSocket service persists room documents to standard PostgreSQL when configured, or local files. Rooms expire and are deleted 24 hours after creation; editing does not extend their lifetime.
+- **Collaboration rooms:** share an invite link, edit shapes and Markdown together, see presence and canvas cursors, and reconnect with CRDT updates. The included WebSocket service persists room documents to standard PostgreSQL when configured, or local files. Room links stay active for 365 days after creation, even if nobody opens them; the room is then deleted, and editing does not extend its lifetime. Signed-in hosts can preview and email an invitation or a reminder.
 
 ## Run locally
 
@@ -188,7 +188,7 @@ Use **Install web app** in the top bar. Chrome/Edge offer the browser install pr
 
 The Live call panel displays a copyable invite link that opens the same board and call panel. Anyone with it can edit and join. Audio source defaults to Auto and shows the captured microphone name after permission; select a different microphone without leaving the call. Device names remain on your device. Screen tiles also indicate whether screen/tab audio is being shared.
 
-Room links stop working 24 hours after creation, including during an active drawing or classroom session. Expired records and recovery files are removed on server startup and by a one-minute cleanup loop. Production also has a scheduled cleanup every 15 minutes to wake a sleeping host; scheduler delays can postpone physical deletion, while access still expires at 24 hours. Browser room backups/history are removed when an active session expires or the app next reads storage. Personal boards and downloaded exports are independent of room retention.
+Room links stop working 365 days after creation, including during an active drawing or classroom session. Expired records and recovery files are removed on server startup when accessed, by a timer for open rooms and by a six-hour cleanup sweep. Production also has a daily scheduled cleanup; delays can postpone physical deletion, while access still expires at 365 days. Browser room backups/history are removed when an active session expires or the app next reads storage. Personal boards and downloaded exports are independent of room retention.
 
 ### Canvas appearance
 
@@ -264,7 +264,7 @@ Large documents preview only the current section to keep processing bounded. Mar
 
 The Markdown toolbar stays on one row on laptop and narrow split screens. Use **Options (⋯)** for formatting, downloads, full screen and reading settings. Section arrows remain visible; click the section counter for jump navigation and help. The heading outline overlays the page without reducing its height.
 
-Room and video invites now use short, first-party `/r/CODE` and `/v/CODE` links. The 22-character code encodes the full random room UUID; no external shortener, extra lookup or redirect is needed. Existing `/canvas/UUID` links and pasted short links still work. Call links open the call panel automatically, and room expiry remains 24 hours.
+Room and video invites now use short, first-party `/r/CODE` and `/v/CODE` links. The 22-character code encodes the full random room UUID; no external shortener, extra lookup or redirect is needed. Existing `/canvas/UUID` links and pasted short links still work. Call links open the call panel automatically, and rooms expire 365 days after creation.
 
 With the same room `DATABASE_URL` configured on the frontend and hub, room creation saves directly to PostgreSQL and does not wait for the video host to wake. Background warmup wakes that host separately. The free Render host can still delay the actual camera/signaling connection after inactivity; consistently immediate video joining requires an always-running hub. See [the room API contract](docs/rooms.openapi.json).
 

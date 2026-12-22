@@ -1,4 +1,5 @@
 import { HIGHLIGHTER_LIFETIME, liveHighlights, readHighlights, type HighlightPoint } from "@/draw/highlighter";
+import { setDeadlineTimer } from "./deadlineTimer.mjs";
 import { elementTextKey, readElementText } from "./sharedElementText.mjs";
 import { sharedElements } from "./localAssets.mjs";
 import { CHAT_LIMIT, CHAT_TEXT_LIMIT, isRoomMessage, type RoomMessage } from "./roomChat";
@@ -33,7 +34,7 @@ export class RoomSession {
   readonly provider: WebsocketProvider;
   synced = false;
   private destroyed = false;
-  private expiryTimer?: ReturnType<typeof setTimeout>;
+  private expiryTimer?: ReturnType<typeof setDeadlineTimer>;
   private expired = false;
   expiresAt?: number;
   private queued: Board | undefined;
@@ -74,9 +75,9 @@ export class RoomSession {
       if (!synced) return; // Keep an initialized document writable during reconnects.
       const expiry = Date.parse(this.meta.get("expiresAt") || "");
       if (Number.isFinite(expiry)) {
-        this.expiresAt = expiry; clearTimeout(this.expiryTimer);
+        this.expiresAt = expiry; this.expiryTimer?.cancel();
         if (expiry <= Date.now()) { this.expire(); return; }
-        this.expiryTimer = setTimeout(() => this.expire(), Math.min(24 * 60 * 60 * 1000, expiry - Date.now()));
+        this.expiryTimer = setDeadlineTimer(() => this.expire(), expiry);
       }
       this.synced = true;
       if (!this.meta.has("initialized")) {
@@ -130,7 +131,7 @@ export class RoomSession {
   }
   private expire() {
     if (this.expired || this.destroyed) return;
-    this.expired = true; this.synced = false; clearTimeout(this.expiryTimer);
+    this.expired = true; this.synced = false; this.expiryTimer?.cancel();
     clearTimeout(this.highlightSendTimer); clearTimeout(this.highlightClearTimer);
     this.provider.awareness.setLocalStateField("highlight", null);
     this.provider.disconnect(); this.onExpired?.();
@@ -200,7 +201,7 @@ export class RoomSession {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    clearTimeout(this.expiryTimer); clearTimeout(this.highlightSendTimer); clearTimeout(this.highlightClearTimer);
+    this.expiryTimer?.cancel(); clearTimeout(this.highlightSendTimer); clearTimeout(this.highlightClearTimer);
     this.seenHighlights.clear(); this.pendingHighlights = []; this.onHighlight = undefined;
     this.provider.awareness.setLocalState(null);
     this.onRemote = undefined; this.onStatus = undefined; this.onPresence = undefined; this.onHistory = undefined; this.onExpired = undefined; this.onChat = undefined;

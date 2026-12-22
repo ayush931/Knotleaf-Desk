@@ -86,6 +86,13 @@ test('expired room backups and history are deleted while personal boards remain'
   expect(saveBoard(room)).toBe(false);
 });
 
+test('rooms cached under the old 24-hour lifetime stay listed until their 365 days are over', () => {
+  const day = 24 * 60 * 60 * 1000, room = createBoard('Older room', undefined, 'personal', crypto.randomUUID());
+  const cache = age => { room.createdAt = Date.now() - age; room.roomExpiresAt = room.createdAt + day; data.set(`excali_eraser_board_${room.id}`, JSON.stringify(room)); };
+  cache(3 * day); expect(getAllBoards().map(board => board.id)).toEqual([room.id]); expect(getBoard(room.id).title).toBe('Older room');
+  cache(366 * day); expect(getBoard(room.id)).toBeNull();
+});
+
 test('portable project round trip preserves notes, styling, icons and bound connector IDs', async () => {
   const { serializeProject } = await import('../lib/projectFile.ts');
   const board = createBoard('Portable project');
