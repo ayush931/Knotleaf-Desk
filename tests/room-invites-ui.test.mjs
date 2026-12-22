@@ -106,6 +106,10 @@ test('an unverified host is told why and can request the verification email', as
   status = { ...status, verified: true }; await act(async () => button('Check again').click()); await act(async () => {}); expect(form()).toBeTruthy();
   respond = async () => Response.json({ code: 'UNVERIFIED' }, { status: 403 }); await type(addresses(), 'a@example.com'); await submit(); expect(button('Send verification email')).toBeTruthy();
 });
+test('the host is told when several addresses reached one inbox', async () => {
+  await open(); respond = async () => Response.json({ results: [{ email: 'a@example.com', status: 'sent' }], combined: 1 });
+  await type(addresses(), 'a@example.com, a+b@example.com'); await submit(); expect(dialog().textContent).toContain('Sent to 1 person.'); expect(dialog().textContent).toContain('go to the same inbox');
+});
 test('a link in the note is refused beside the note, before anything is sent', async () => {
   await open(); await type(addresses(), 'a@example.com'); const note = document.querySelector('textarea[maxlength="500"]'); await type(note, 'see evil.com'); await submit();
   expect(calls).toEqual([]); expect(document.activeElement).toBe(note); expect(note.getAttribute('aria-invalid')).toBe('true'); expect(document.querySelector('form [role=alert]').textContent).toContain('Remove links');

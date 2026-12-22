@@ -105,17 +105,20 @@ export async function handleInvite(request: Request, deps: InviteDependencies) {
 
     const settings = smtpSettings(deps.env);
     if (!settings) return fail(503, "EMAIL_UNAVAILABLE", "Email is not set up on this site. Copy the link instead.");
-    const secret = await deps.getSecret();
-    const refused = await reserve(inviteWindows({ userId: user.id, roomId, recipients: recipients.map(address => recipientKey(address, secret)), now }));
+    const secret = await deps.getSecret(), inboxes = new Map<string, string>();
+    for (const address of recipients) { const key = recipientKey(address, secret); if (!inboxes.has(key)) inboxes.set(key, address); }
+    // Aliases of one inbox get one email. The count covers only what this sender typed.
+    const combined = recipients.length - inboxes.size;
+    const refused = await reserve(inviteWindows({ userId: user.id, roomId, recipients: [...inboxes.keys()], now }));
     if (refused) return limited(refused);
 
     const results = await deliverMail({
-      transport: (deps.createTransport ?? createMailTransport)(settings), from: settings.from, email, recipients,
+      transport: (deps.createTransport ?? createMailTransport)(settings), from: settings.from, email, recipients: [...inboxes.values()],
       replyTo: { name: emailLine(user.name, 60), address: user.email },
       // Codes only: SMTP errors can contain addresses and account details.
       onError: (error: { code?: string; responseCode?: number }) => console.error("Invitation email failed", { code: error?.code, responseCode: error?.responseCode }),
     });
-    return reply(200, { results });
+    return reply(200, { results, combined });
   } catch {
     return fail(503, "UNAVAILABLE", "Could not send invitations right now. Try again shortly.");
   }

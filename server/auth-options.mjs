@@ -1,4 +1,6 @@
 import { betterAuth } from 'better-auth';
+import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { verifyJWT } from 'better-auth/crypto';
 import { getMigrations } from 'better-auth/db/migration';
 import { smtpSettings } from './smtp.mjs';
 
@@ -10,6 +12,20 @@ export function authConfiguration(env = process.env) {
   const enabled = validURL && (!production || (!!env.DATABASE_URL && (env.BETTER_AUTH_SECRET?.length || 0) >= 32));
   return { enabled, baseURL, google: enabled && !!env.GOOGLE_CLIENT_ID && !!env.GOOGLE_CLIENT_SECRET };
 }
+
+/** Anyone can register someone else's address, so opening the emailed link proves nothing by itself.
+ * It counts only in a browser already signed in to the account being confirmed. */
+const requireOwnSession = createAuthMiddleware(async ctx => {
+  if (ctx.path !== '/verify-email') return;
+  const token = await verifyJWT(ctx.query?.token, ctx.context.secret), email = token?.email;
+  // Changing an address is not offered, so a token that asks for it is never ours.
+  if (typeof email === 'string' && !('updateTo' in token) && !('requestType' in token)) {
+    const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
+    if (session?.user.email.toLowerCase() === email.toLowerCase()) return;
+  }
+  // One answer for every refusal, so it does not show which accounts exist.
+  throw ctx.redirect(new URL('/confirm-email', ctx.context.options.baseURL).href);
+});
 
 export function createConfiguredDeskAuth(env, database, secret, close) {
   const config = authConfiguration(env);
@@ -25,6 +41,7 @@ export function createConfiguredDeskAuth(env, database, secret, close) {
       sendOnSignUp: false, sendOnSignIn: false, expiresIn: 60 * 60,
       sendVerificationEmail: async data => { const { sendVerificationEmail } = await import('./verification-email.mjs'); await sendVerificationEmail(data, env); },
     } } : {}),
+    hooks: { before: requireOwnSession },
     // The public route accepts signed-out requests. /api/rooms/invite sends instead, with its own limits.
     disabledPaths: ['/send-verification-email'],
     socialProviders: config.google ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {},

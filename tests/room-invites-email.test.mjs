@@ -110,7 +110,7 @@ test('verification emails go only to the signed-in account, are limited, and nee
   user = { ...user, id: 'third', email: 'new@example.com' }; expect((await verify({ sendVerification: async () => { throw new Error('smtp-secret'); } }))).toMatchObject({ status: 503, code: 'UNAVAILABLE' });
   user.emailVerified = true; expect(await verify()).toMatchObject({ status: 200, verified: true }); expect(verifications).toHaveLength(3);
   const email = renderVerificationEmail({ name: '<b>Ada</b> evil.com', url: `${base}/api/auth/verify-email?token=a&callbackURL=%2F` });
-  expect(email.html).toContain('&lt;b&gt;Ada&lt;/b&gt; evil. com'); expect(email.html).toContain('token=a&amp;callbackURL'); expect(email.html).not.toContain('<b>'); expect(email.text).toContain('one hour');
+  expect(email.html).toContain('&lt;b&gt;Ada&lt;/b&gt; evil. com'); expect(email.html).toContain('token=a&amp;callbackURL'); expect(email.html).not.toContain('<b>'); expect(email.text).toContain('one hour. Open it in the browser where you’re signed in'); expect(email.html).toContain('didn’t ask for it, ignore');
 });
 test('links are refused in notes and disarmed in names and titles', async () => {
   for (const note of ['see https://evil.example', 'HTTP://x', 'www.evil.com', 'go to evil.com now', 'evil。com', 'evil\u200b.com', 'ev\u00adil.co\u2060m', 'mailto:a@b', 'a@evil.com', 'http://1.2.3.4', '1.2.3.4/x', 'пример.рф', 'xn--e1afmkfd.xn--p1ai']) {
@@ -148,6 +148,16 @@ test('one address can receive only a few invitations a day from everyone togethe
   expect(JSON.stringify([seen, logged])).not.toMatch(/victim|vic\.tim|fresh|@/i);
   expect(recipientKey('a@example.com', secret)).not.toBe(recipientKey('a@example.com', 'another-secret')); expect(() => recipientKey('a@example.com', '')).toThrow();
   expect((await post({ recipients: ['a@example.com'] }, { getSecret: async () => '' })).status).toBe(503);
+});
+test('aliases of one inbox get one email and count once', async () => {
+  const aliases = Array.from({ length: 8 }, (_, n) => `victim+${n}@example.com`), result = await post({ recipients: [...aliases, 'other@example.com'] });
+  expect(result).toMatchObject({ status: 200, combined: 7, results: [{ email: 'victim+0@example.com', status: 'sent' }, { email: 'other@example.com', status: 'sent' }] }); expect(sent).toHaveLength(2);
+  for (let n = 0; n < 4; n++) expect((await post({ recipients: aliases })).status).toBe(200);
+  expect((await post({ recipients: aliases })).status).toBe(429); expect(sent).toHaveLength(6);
+});
+test('a fresh memory count refuses more than the limit and keeps nothing', async () => {
+  const reserve = createMemoryInviteCounter(), windows = amount => inviteWindows({ userId: 'u', roomId: 'r', recipients: Array(amount).fill('inbox') });
+  expect((await reserve(windows(6))).key).toBe('recipient-day:inbox'); expect(await reserve(windows(5))).toBeNull(); expect((await reserve(windows(1))).key).toBe('recipient-day:inbox');
 });
 test('every authorization failure is refused before anything is sent', async () => {
   const other = crypto.randomUUID(), foreign = issueHostAccess();
@@ -233,7 +243,7 @@ test('PostgreSQL reserves every window in one transaction and rolls back a refus
     expect(windows.map(item => [item.key.split(':')[0], item.amount])).toEqual([['user-hour', 3], ['user-day', 3], ['room-day', 3], ['recipient-day', 1], ['recipient-day', 2], ['site-day', 3]]);
     expect(await database.reserveInvites(windows)).toBeNull();
     expect(log.map(item => item.sql.split(' ')[0])).toEqual(['BEGIN', ...Array(6).fill('INSERT'), 'DELETE', 'COMMIT']);
-    expect(log[1].values).toEqual([windows[0].key, new Date(windows[0].start), 3, 20]); expect(JSON.stringify(log)).not.toContain('@');
+    expect(log[1].sql).toMatch(/WHERE \$3::integer <= \$4::integer\s+ON CONFLICT/); expect(log[1].values).toEqual([windows[0].key, new Date(windows[0].start), 3, 20]); expect(JSON.stringify(log)).not.toContain('@');
     log.length = 0; refuseAt = 3; expect(await database.reserveInvites(windows)).toBe(windows[2]); expect(log.at(-1).sql).toBe('ROLLBACK'); expect(released).toBe(2);
   } finally { await database.close(); pg.Pool = Original; }
 });

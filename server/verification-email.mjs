@@ -6,8 +6,8 @@ import { smtpSettings } from './smtp.mjs';
 export function renderVerificationEmail({ name, url }) {
   const who = emailLine(name, 60), subject = 'Confirm your email address for Knotleaf Desk', heading = 'Confirm your email address';
   const opening = `${who ? `Hello ${who}. ` : ''}Confirm this address to send room invitations from Knotleaf Desk.`;
-  const lifetime = 'This link works for one hour.';
-  const reason = 'You received this email because someone used your address for a Knotleaf Desk account. If that wasn’t you, ignore this email and don’t open the link.';
+  const lifetime = 'This link works for one hour. Open it in the browser where you’re signed in to Knotleaf Desk.';
+  const reason = 'You received this email because someone used your address for a Knotleaf Desk account. If you didn’t ask for it, ignore this email.';
   return {
     subject,
     text: [heading, '', opening, '', 'Confirm email address:', url, '', lifetime, '', '--', reason].join('\n'),

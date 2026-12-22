@@ -80,7 +80,7 @@ function VerifyEmail({ roomId, onCheck }: { roomId: string; onCheck: () => Promi
     finally { setBusy(false); }
   };
   return <>
-    <Message>{sent ? "Verification email sent. Open the link in it within one hour, then check again here." : "Confirm your account’s email address before sending invitations. This stops anyone from sending email in someone else’s name. You can still copy the link above."}</Message>
+    <Message>{sent ? "Verification email sent. Open the link in it within one hour, in this browser, then check again here." : "Confirm your account’s email address before sending invitations. This stops anyone from sending email in someone else’s name. You can still copy the link above."}</Message>
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} className={secondary} onClick={() => void send()}>{busy ? "Sending…" : sent ? "Send again" : "Send verification email"}</button>
       {sent && <button type="button" disabled={busy} className={secondary} onClick={() => void onCheck()}>Check again</button>}
@@ -93,7 +93,7 @@ function InviteForm({ roomId, hostToken, onStatus }: { roomId: string; hostToken
   const id = useId();
   const [recipients, setRecipients] = useState(""), [note, setNote] = useState(""), [kind, setKind] = useState<InviteKind>("invite");
   const [busy, setBusy] = useState<"" | "preview" | "send">(""), [error, setError] = useState(""), [invalid, setInvalid] = useState<"" | "to" | "note">("");
-  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null), [results, setResults] = useState<InviteResult[]>([]);
+  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null), [results, setResults] = useState<InviteResult[]>([]), [combined, setCombined] = useState(0);
   const pending = useRef<AbortController | null>(null), addresses = useRef<HTMLTextAreaElement>(null), noteField = useRef<HTMLTextAreaElement>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const local = typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
@@ -121,7 +121,7 @@ function InviteForm({ roomId, hostToken, onStatus }: { roomId: string; hostToken
       }
       if (action === "preview") setPreview(data);
       else {
-        const outcome = data.results as InviteResult[];
+        const outcome = data.results as InviteResult[]; setCombined(Number(data.combined) || 0);
         setResults(outcome); setPreview(null);
         // Keep only people who can safely be tried again.
         setRecipients(outcome.filter(item => item.status === "rejected" || item.status === "failed").map(item => item.email).join("\n"));
@@ -162,6 +162,7 @@ function InviteForm({ roomId, hostToken, onStatus }: { roomId: string; hostToken
     <p id={`${id}-error`} role="alert" className="break-words text-xs text-neutral-300 empty:hidden">{error}</p>
     <div role="status" className="space-y-1 text-xs text-neutral-300 empty:hidden">
       {results.length > 0 && <p className="font-medium">{sent === results.length ? `Sent to ${sent} ${sent === 1 ? "person" : "people"}.` : `Sent to ${sent} of ${results.length} people.`}</p>}
+      {results.length > 0 && combined > 0 && <p className="text-neutral-400">Some addresses go to the same inbox, so it got one email.</p>}
       {sent < results.length && <ul className="space-y-1">{results.map(item => <li key={item.email} className="break-words text-neutral-400"><span className="text-neutral-200">{item.email}</span>: {OUTCOMES[item.status]}</li>)}</ul>}
     </div>
     {preview && <div className="space-y-2">

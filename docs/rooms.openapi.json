@@ -376,6 +376,10 @@
                               "status"
                             ]
                           }
+                        },
+                        "combined": {
+                          "type": "integer",
+                          "description": "How many submitted addresses were left out because they reach the same inbox as another one in this request."
                         }
                       },
                       "required": [

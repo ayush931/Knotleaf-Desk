@@ -85,9 +85,10 @@ export function createRoomStore(url = process.env.DATABASE_URL, directory = proc
       try {
         await client.query('BEGIN');
         for (const window of windows) {
-          const { rowCount } = await client.query(`INSERT INTO knotleaf_invite_counts (scope_key,window_start,sent) VALUES ($1,$2,$3)
+          // The first WHERE limits a new count, the second an existing one.
+          const { rowCount } = await client.query(`INSERT INTO knotleaf_invite_counts (scope_key,window_start,sent) SELECT $1::text,$2::timestamptz,$3::integer WHERE $3::integer <= $4::integer
             ON CONFLICT (scope_key,window_start) DO UPDATE SET sent=knotleaf_invite_counts.sent+EXCLUDED.sent
-            WHERE knotleaf_invite_counts.sent+EXCLUDED.sent <= $4 RETURNING sent`, [window.key, new Date(window.start), window.amount, window.limit]);
+            WHERE knotleaf_invite_counts.sent+EXCLUDED.sent <= $4::integer RETURNING sent`, [window.key, new Date(window.start), window.amount, window.limit]);
           if (!rowCount) { await client.query('ROLLBACK'); return window; }
         }
         await client.query("DELETE FROM knotleaf_invite_counts WHERE window_start < now() - interval '48 hours'");
