@@ -208,7 +208,13 @@ export function BoardHeader({
               value={localTitle}
               onChange={(e) => setLocalTitle(e.target.value)}
               onBlur={handleTitleSubmit}
-              onKeyDown={(e) => e.key === "Enter" && handleTitleSubmit()}
+              aria-label="Board title"
+              onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") handleTitleSubmit();
+                if (e.key === "Escape") { e.stopPropagation(); setLocalTitle(title); setIsEditingTitle(false); }
+              }}
               autoFocus
               className="px-2 py-0.5 text-xs font-semibold rounded border border-neutral-500 focus:outline-none bg-white dark:bg-black text-white max-w-[180px]"
             />

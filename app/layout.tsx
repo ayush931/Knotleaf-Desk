@@ -47,7 +47,7 @@ const knotleafSketch = localFont({
   adjustFontFallback: false,
 });
 
-// Bundle fonts with the website instead of fetching them while editing.
+// Fonts are self-hosted. Only the interface and default canvas faces preload; loadCanvasFonts fetches others when a board uses them.
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin"],
@@ -55,6 +55,7 @@ const inter = Inter({
 });
 const caveat = Caveat({
   variable: "--font-caveat",
+  preload: false,
   subsets: ["latin"],
   display: "swap",
 });
@@ -65,24 +66,28 @@ const firaCode = Fira_Code({
 });
 const lora = Lora({
   variable: "--font-lora",
+  preload: false,
   subsets: ["latin"],
   style: ["normal", "italic"],
   display: "swap",
 });
 const nunito = Nunito({
   variable: "--font-nunito",
+  preload: false,
   subsets: ["latin"],
   style: ["normal", "italic"],
   display: "swap",
 });
 const condensed = Roboto_Condensed({
   variable: "--font-condensed",
+  preload: false,
   subsets: ["latin"],
   style: ["normal", "italic"],
   display: "swap",
 });
 const patrick = Patrick_Hand({
   variable: "--font-patrick",
+  preload: false,
   subsets: ["latin"],
   weight: "400",
   display: "swap",

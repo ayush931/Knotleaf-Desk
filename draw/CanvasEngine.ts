@@ -1312,6 +1312,19 @@ export class CanvasEngine {
     }).catch(()=>{ /* Export retries failed loads and reports a recoverable error. */ });
   }
 
+  /** True only when nothing of the element, including overflow outside its bounds, can reach the viewport. */
+  private isOffscreen(el: CanvasElement): boolean {
+    const bounds = getElementBounds(el, this.elements);
+    const text = el.type === "text" || el.type === "sticky" ? el.text : el.type === "frame" ? el.title : "label" in el ? el.label : undefined;
+    // Shadows are a fixed screen size; strokes and arrowheads scale with the board.
+    // Text can spill out of a small shape, by at most one line per character.
+    const size = "fontSize" in el && typeof el.fontSize === "number" ? el.fontSize : 24;
+    const margin = 64 / this.zoom + 32 + (el.strokeWidth || 0) * 8 + (text ? (text.length + 1) * size * 1.5 : 0);
+    const left = -this.pan.x / this.zoom, top = -this.pan.y / this.zoom;
+    return bounds.maxX + margin < left || bounds.minX - margin > left + this.cssWidth / this.zoom
+      || bounds.maxY + margin < top || bounds.minY - margin > top + this.cssHeight / this.zoom;
+  }
+
   private draw() {
     if (this.destroyed || !this.renderingActive) return;
     this.syncViewportBitmap();
@@ -1358,6 +1371,7 @@ export class CanvasEngine {
         });
         continue;
       }
+      if (single?.id !== el.id && this.isOffscreen(el)) continue;
       drawElement(ctx, el, {
         theme: this.theme, lightCanvas: lightUi,
           scene: this.elements,
