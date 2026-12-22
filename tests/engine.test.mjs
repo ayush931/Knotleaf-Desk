@@ -1213,6 +1213,33 @@ test('visible text bounds ignore oversized alignment boxes, empty lines and line
   expect(textContentBounds(ctx,{...el,text:'Hi',textAlign:'center'})).toEqual({minX:488,maxX:511,minY:204,maxY:221});
   expect(textContentBounds(ctx,{...el,text:'Hi',textAlign:'right'})).toEqual({minX:878,maxX:901,minY:204,maxY:221});
   expect(textContentBounds(ctx,{...el,text:'Hi',underline:true}).maxY).toBeGreaterThan(225);
+
+  // List bounds hug actual bullet/checkbox/number ink, even when inline textRanges are present.
+  const bulletBounds = textContentBounds(ctx, { ...el, text: '- Hi', fontSize: 16 });
+  expect(bulletBounds.minX).toBe(104); // bx = 100 + 7, disc radius = 3
+  const emptyBullet = textContentBounds(ctx, { ...el, text: '- ', fontSize: 16 });
+  expect(emptyBullet.minX).toBe(104);
+  expect(emptyBullet.maxX).toBe(110);
+  const todoBounds = textContentBounds(ctx, { ...el, text: '- [ ] Task', fontSize: 16 });
+  expect(todoBounds.minX).toBeCloseTo(99.3, 2);
+  const richList = textContentBounds(ctx, { ...el, text: '1. Bold item', fontSize: 16, textRanges: [{ start: 3, end: 7, style: { bold: true, fontSize: 28 } }] });
+  expect(richList).not.toBeNull();
+  expect(richList.minX).toBe(100);
+  expect(richList.maxX).toBeGreaterThan(200);
+});
+
+test('sticky notes keep list prefixes when textRanges are applied', () => {
+  const painted = [];
+  const state = [];
+  const ctx = new Proxy({
+    fillText(text, x, y) { painted.push({ text, x, y }); },
+    save() { state.push({ font: this.font, textAlign: this.textAlign, textBaseline: this.textBaseline, fillStyle: this.fillStyle }); },
+    restore() { Object.assign(this, state.pop() || {}); },
+    measureText(text) { return { width: text.length * 8 }; },
+  }, { get: (obj, key) => key in obj ? obj[key] : () => {} });
+  const sticky = { ...base, id: 'sticky-list', type: 'sticky', x: 50, y: 50, width: 200, height: 150, color: '#FEF08A', text: '- First\n- Second', fontSize: 14, fontFamily: 'sans', textRanges: [{ start: 2, end: 7, style: { bold: true } }] };
+  drawElement(ctx, sticky, { theme: 'light' });
+  expect(painted.map(p => p.text).join('')).toBe('- First- Second');
 });
 
 

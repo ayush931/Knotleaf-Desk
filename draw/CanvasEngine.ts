@@ -1228,28 +1228,51 @@ export class CanvasEngine {
         return;
     }
     if (click && state && (el.type === "text" || el.type === "sticky")) {
-      setFont(this.ctx, state.fontSize, state.fontFamily, state.bold ? 700 : 500, state.italic);
       const originX = el.x + (el.type === "sticky" ? 12 : 0), originY = el.y + (el.type === "sticky" ? 12 : 0);
       const available = el.width - (el.type === "sticky" ? 24 : 0);
-      const lines = el.type === "sticky" || el.type === "text" && (el.textBox || el.isDocCard) ? wrapText(this.ctx, state.text, available) : state.text.split("\n");
-      let consumed = 0;
-      const offsets = lines.map(line => {
-        if (el.type === "text" && !el.textBox && !el.isDocCard) { const offset = consumed; consumed += line.length + 1; return offset; }
-        if (!line && state!.text[consumed] === "\n") consumed++;
-        const offset = Math.max(consumed, state!.text.indexOf(line, consumed)); consumed = offset + line.length; return offset;
-      });
-      const row = Math.max(0, Math.min(lines.length - 1, Math.floor((click.y - originY) / (state.fontSize * 1.35))));
-      const line = lines[row], width = this.ctx.measureText(line).width;
-      const left = originX + (state.align === "center" ? (available - width) / 2 : state.align === "right" ? available - width : 0);
-      const x = click.x - left;
-      let column = 0;
-      const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);
-      for (const segment of segments) {
-        const before = this.ctx.measureText(line.slice(0, segment.start)).width, after = this.ctx.measureText(line.slice(0, segment.end)).width;
-        if (x < (before + after) / 2) break;
-        column = segment.end;
+      if (el.type === "text") {
+        const layout = layoutDocument(this.ctx, el.text, el.fontSize, el.fontFamily, el);
+        const relY = click.y - originY;
+        const row = Math.max(0, Math.min(layout.lines.length - 1, layout.lines.findIndex((l, idx) => relY < l.yOffset + l.lineHeight || idx === layout.lines.length - 1)));
+        const docLine = layout.lines[row];
+        if (docLine) {
+          setFont(this.ctx, docLine.fontSize, el.fontFamily, docLine.fontWeight, docLine.isItalic);
+          const line = docLine.content;
+          const width = this.ctx.measureText(line).width;
+          const isList = docLine.listTextOffset !== undefined;
+          const align = isList || docLine.type === "quote" ? "left" : state.align || "left";
+          const left = originX + (isList ? docLine.indentLevel * 18 + (docLine.listTextOffset ?? 0) : docLine.type === "quote" ? 14 : align === "center" ? (available - width) / 2 : align === "right" ? available - width : docLine.indentLevel * 18);
+          const x = click.x - left;
+          let column = 0;
+          const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);
+          for (const segment of segments) {
+            const before = this.ctx.measureText(line.slice(0, segment.start)).width, after = this.ctx.measureText(line.slice(0, segment.end)).width;
+            if (x < (before + after) / 2) break;
+            column = segment.end;
+          }
+          state.caret = Math.min(state.text.length, (docLine.sourceOffset ?? 0) + column);
+        }
+      } else {
+        setFont(this.ctx, state.fontSize, state.fontFamily, state.bold ? 700 : 500, state.italic);
+        const lines = wrapText(this.ctx, state.text, available);
+        let consumed = 0;
+        const offsets = lines.map(line => {
+          if (!line && state!.text[consumed] === "\n") consumed++;
+          const offset = Math.max(consumed, state!.text.indexOf(line, consumed)); consumed = offset + line.length; return offset;
+        });
+        const row = Math.max(0, Math.min(lines.length - 1, Math.floor((click.y - originY) / (state.fontSize * 1.35))));
+        const line = lines[row], width = this.ctx.measureText(line).width;
+        const left = originX + (state.align === "center" ? (available - width) / 2 : state.align === "right" ? available - width : 0);
+        const x = click.x - left;
+        let column = 0;
+        const segments = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line)].map(part => ({ start: part.index, end: part.index + part.segment.length })) : Array.from(line).reduce<{ start: number; end: number }[]>((parts, char) => { const start = parts.at(-1)?.end || 0; parts.push({ start, end: start + char.length }); return parts; }, []);
+        for (const segment of segments) {
+          const before = this.ctx.measureText(line.slice(0, segment.start)).width, after = this.ctx.measureText(line.slice(0, segment.end)).width;
+          if (x < (before + after) / 2) break;
+          column = segment.end;
+        }
+        state.caret = offsets[row] + column;
       }
-      state.caret = offsets[row] + column;
     }
     this.editingId = el.id;
     this.selectedIds = new Set([el.id]);
