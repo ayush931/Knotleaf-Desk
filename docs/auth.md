@@ -33,7 +33,7 @@ Better Auth owns `/api/auth/*`. Responses are not cached. Same-origin cookies es
 
 Passwords use Better Auth's salted scrypt hashing. Sessions last seven days, renew after one day, use HttpOnly SameSite cookies, and use Secure cookies on HTTPS. Database-backed throttling allows five email sign-in / social sign-in attempts and three signups per minute per client IP; the general ceiling is sixty requests per minute. Proxy infrastructure must provide trustworthy client IP headers and strip spoofed incoming values. This is supplemental abuse protection, not an account lockout policy.
 
-Email/password accounts do not claim email ownership: email delivery, verification and password recovery are not configured. Google accounts and password accounts are not automatically linked by matching email; use the original sign-in method. No account-based board permissions, synchronization or account management is introduced.
+Email/password accounts do not claim email ownership: verification and password recovery are not configured. Room invitations can be emailed (see DEPLOYMENT.md); they show the sender's address only when the account has a verified one, such as a Google account. Google accounts and password accounts are not automatically linked by matching email; use the original sign-in method. No account-based board permissions, synchronization or account management is introduced.
 
 References: [Better Auth setup](https://better-auth.com/docs/installation), [Google provider](https://better-auth.com/docs/authentication/google), [database migrations](https://better-auth.com/docs/concepts/database).
 
