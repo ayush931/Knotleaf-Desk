@@ -11,6 +11,8 @@ export const WORKSPACE_THEMES = [
  {id:'aurora',name:'Aurora',description:'Deep northern night with cyan light and soft sky accents.'},
  {id:'citrus',name:'Neon',description:'Cool white or near-black with electric lime, cyan and pink.'},
  {id:'claude',name:'Claude',description:'Claude ivory or warm charcoal with Claude terracotta, olive and sky accents.'},
+ {id:'carbon',name:'Carbon',description:'Editorial paper or #18181b carbon black with crimson, steel blue and amber accents.'},
+ {id:'blue',name:'Blue',description:'Balanced mid-tone slate blue with periwinkle, sky and warm gold accents.'},
 ] as const;
 export type WorkspaceTheme = typeof WORKSPACE_THEMES[number]['id'];
 export type LogoStyle = 'theme' | 'black';
@@ -27,7 +29,9 @@ const palettes:Record<WorkspaceTheme,Record<Theme,WorkspacePalette>>={
  forest:{dark:palette('#14211b','#1d2e25','#4d6f5b','#effaf2','#b0cdb8','#b0e0bd','#102619','#0d1711'),light:palette('#f3f8f2','#fcfff9','#bfd1bd','#233326','#52694f','#32613d','#ffffff','#e3efe1')},
  aurora:{dark:palette('#071318','#0d1f26','#2c5563','#effcff','#a9ccd6','#67e8f9','#052028','#06121a'),light:palette('#f5fcff','#ffffff','#bfe2ea','#0c2530','#4b6f7b','#0e7490','#ffffff','#e6f6fa')},
  citrus:{dark:palette('#07080a','#0f1114','#2c333a','#f4f7f0','#a9b1a3','#c6f432','#0b1000','#050607'),light:palette('#f6f8f2','#ffffff','#cfd8c2','#10140c','#545d4b','#456f0c','#ffffff','#edf1e6')},
- claude:{dark:palette('#1f1e1d','#262624','#4a4945','#faf9f5','#c2c0b6','#eba085','#1f1e1d','#191918'),light:palette('#faf9f5','#ffffff','#dedcd1','#141413','#6a6964','#a9502d','#ffffff','#f0eee6')}
+ claude:{dark:palette('#1f1e1d','#262624','#4a4945','#faf9f5','#c2c0b6','#eba085','#1f1e1d','#191918'),light:palette('#faf9f5','#ffffff','#dedcd1','#141413','#6a6964','#a9502d','#ffffff','#f0eee6')},
+ carbon:{dark:palette('#18181b','#202024','#3f3f46','#f4f4f5','#a1a1aa','#ff8585','#1f0606','#1c1c20'),light:palette('#f7f7f5','#ffffff','#d4d4d8','#1f1f24','#5c5c64','#c41c1c','#ffffff','#eeeeeb')},
+ blue:{dark:palette('#243447','#2c3e54','#4c6582','#f8fbff','#b4c7dc','#cacdff','#13163b','#1e2c3d'),light:palette('#e8eff8','#f6f9fd','#b8c9de','#162436','#465970','#393fb8','#ffffff','#dce6f3')}
 };
 /** Clay was renamed to Claude; saved Clay choices keep working. */
 export function normalizeWorkspaceTheme(value:unknown):WorkspaceTheme{if(value==='clay')return 'claude';return WORKSPACE_THEMES.some(t=>t.id===value)?value as WorkspaceTheme:'black';}
@@ -44,7 +48,7 @@ export function workspaceThemeStyle(preset:WorkspaceTheme,mode:Theme,notes=false
 /** Blend one theme accent into the neutral surface; roles differ by emphasis, not hue. */
 function mixHex(base:string,accent:string,weight:number){const channel=(offset:number)=>Math.round(parseInt(base.slice(offset,offset+2),16)*(1-weight)+parseInt(accent.slice(offset,offset+2),16)*weight).toString(16).padStart(2,'0');return '#'+[1,3,5].map(channel).join('');}
 export function workspaceControlPalette(mode:Theme,presetValue:WorkspaceTheme|string='black'){
- const preset=normalizeWorkspaceTheme(presetValue),p=workspacePalette(preset,mode),support=({board:['#4f9d78','#c9566b'],black:['#62cdb3','#edaa80'],mono:['#82baf0','#e8b58e'],paper:['#6ec8a8','#f4a261'],slate:['#8ebed9','#d7a0bb'],forest:['#c5b36c','#90b5df'],aurora:['#7dd3fc','#f0abfc'],citrus:['#22d3ee','#f472b6'],claude:['#788c5d','#6a9bcc']} as const)[preset],hover=mixHex(p.panel,p.ink,mode==='dark'?.065:.035),active=mixHex(p.panel,p.accent,mode==='dark'?.14:.065),primary=mixHex(p.panel,p.accent,mode==='dark'?.19:.09);
+ const preset=normalizeWorkspaceTheme(presetValue),p=workspacePalette(preset,mode),support=({board:['#4f9d78','#c9566b'],black:['#62cdb3','#edaa80'],mono:['#82baf0','#e8b58e'],paper:['#6ec8a8','#f4a261'],slate:['#8ebed9','#d7a0bb'],forest:['#c5b36c','#90b5df'],aurora:['#7dd3fc','#f0abfc'],citrus:['#22d3ee','#f472b6'],claude:['#788c5d','#6a9bcc'],carbon:['#60a5fa','#f59e0b'],blue:['#7dd3fc','#fbbf24']} as const)[preset],hover=mixHex(p.panel,p.ink,mode==='dark'?.065:.035),active=mixHex(p.panel,p.accent,mode==='dark'?.14:.065),primary=mixHex(p.panel,p.accent,mode==='dark'?.19:.09);
  return {secondary:support[0],tertiary:support[1],surface:mixHex(p.panel,p.ink,mode==='dark'?.035:0),control:p.panel,'control-ink':p.ink,hover,'hover-ink':p.ink,active,'active-ink':p.accent,
   success:mixHex(p.panel,support[0],.12),'success-ink':p.ink,pending:mixHex(p.panel,support[1],.12),'pending-ink':p.ink,
   danger:p.panel,'danger-ink':p.ink,info:primary,'info-ink':p.accent,

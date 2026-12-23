@@ -131,3 +131,21 @@ test('idle connector handles are filled with the theme panel on both canvas mode
  }
  setCanvasUiPalette(null);
 });
+
+test('Carbon and Blue themes keep exact surfaces and readable controls in both modes',()=>{
+ expect(WORKSPACE_THEMES.find(theme=>theme.id==='carbon').name).toBe('Carbon');
+ expect(WORKSPACE_THEMES.find(theme=>theme.id==='blue').name).toBe('Blue');
+ expect(workspacePalette('carbon','dark')).toMatchObject({background:'#18181b',panel:'#202024',ink:'#f4f4f5'});
+ expect(workspacePalette('carbon','light')).toMatchObject({background:'#f7f7f5',panel:'#ffffff',ink:'#1f1f24'});
+ expect(workspacePalette('blue','dark')).toMatchObject({background:'#243447',panel:'#2c3e54',ink:'#f8fbff'});
+ expect(workspacePalette('blue','light')).toMatchObject({background:'#e8eff8',panel:'#f6f9fd',ink:'#162436'});
+ for(const id of ['carbon','blue'])for(const mode of ['light','dark']){
+  const p=workspacePalette(id,mode),ui=workspaceControlPalette(mode,id);
+  expect(contrast(ui['active-ink'],ui.active)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(ui['info-ink'],ui.info)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(p.accentInk,p.accent)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(p.muted,p.background)).toBeGreaterThanOrEqual(4.5);
+  expect(workspaceThemeStyle(id,mode,true)['--notes-bg']).toBe(p.background);
+ }
+ expect(normalizeWorkspaceThemes({canvas:'carbon',notes:'blue'})).toEqual({canvas:'carbon',notes:'blue'});
+});
