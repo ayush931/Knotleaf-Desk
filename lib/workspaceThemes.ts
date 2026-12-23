@@ -3,7 +3,7 @@ import type { Theme } from '@/draw/types';
 /** Ids are stored preferences: 'board' is Ginkgo, 'paper' is Blossom and 'citrus' is Neon. */
 export const WORKSPACE_THEMES = [
  {id:'board',name:'Ginkgo',description:'Cool paper white or deep pine with ginkgo gold, leaf green and berry.'},
- {id:'black',name:'Studio',description:'Clear white or ink black, cobalt tools, mint and coral details.'},
+ {id:'black',name:'Studio',description:'Clear white or soft charcoal, cobalt tools, mint and coral details.'},
  {id:'mono',name:'Tide',description:'Sea-glass surfaces with teal, sky and soft apricot.'},
  {id:'paper',name:'Blossom',description:'Petal white or deep plum with rose, mint and apricot.'},
  {id:'slate',name:'Iris',description:'Lavender surfaces with violet, periwinkle and rose.'},
@@ -23,7 +23,7 @@ const palette=(background:string,panel:string,border:string,ink:string,muted:str
 const palettes:Record<WorkspaceTheme,Record<Theme,WorkspacePalette>>={
  board:{dark:palette('#0f1a1c','#17262a','#3a5054','#f1f6f3','#a7b8b4','#f2b950','#1f1600','#0b1416'),light:palette('#f4f7f6','#ffffff','#ccd6d3','#13231f','#51625d','#855400','#ffffff','#e9efed')},
  mono:{dark:palette('#10232c','#17313b','#416573','#f0fbff','#b5d0da','#5ee0c1','#082c28','#0b1b23'),light:palette('#f0f9fc','#ffffff','#a8cbd6','#12313e','#476571','#096956','#ffffff','#e0eff4')},
- black:{dark:palette('#000000','#000000','#2e3a4d','#ffffff','#b8b8b8','#8eb4ff','#000000','#090b0f'),light:palette('#ffffff','#ffffff','#c5cfdd','#000000','#525252','#305db5','#ffffff','#f7f8fa')},
+ black:{dark:palette('#1e1e1e','#252525','#3a4454','#ffffff','#b8b8b8','#8eb4ff','#1a1a1a','#171717'),light:palette('#ffffff','#ffffff','#c5cfdd','#1e1e1e','#525252','#305db5','#ffffff','#f7f8fa')},
  paper:{dark:palette('#1f0f18','#2a1522','#6b3a55','#fff0f6','#d9b3c6','#f9a8d4','#3a0b24','#170a12'),light:palette('#fff6f9','#ffffff','#f1c9d8','#3a1028','#7a4a62','#be185d','#ffffff','#fdeef4')},
  slate:{dark:palette('#1b1928','#252237','#57516d','#f5f1ff','#c2bad7','#c2b0ff','#211a3d','#14111f'),light:palette('#f7f5ff','#fdfcff','#d2cbe5','#29223b','#665b79','#7051b8','#ffffff','#efebf8')},
  forest:{dark:palette('#14211b','#1d2e25','#4d6f5b','#effaf2','#b0cdb8','#b0e0bd','#102619','#0d1711'),light:palette('#f3f8f2','#fcfff9','#bfd1bd','#233326','#52694f','#32613d','#ffffff','#e3efe1')},

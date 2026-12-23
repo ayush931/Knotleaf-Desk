@@ -149,3 +149,16 @@ test('Carbon and Blue themes keep exact surfaces and readable controls in both m
  }
  expect(normalizeWorkspaceThemes({canvas:'carbon',notes:'blue'})).toEqual({canvas:'carbon',notes:'blue'});
 });
+
+test('Studio theme uses a softer charcoal black in dark mode with readable controls',()=>{
+ expect(WORKSPACE_THEMES.find(theme=>theme.id==='black').name).toBe('Studio');
+ expect(workspacePalette('black','dark')).toMatchObject({background:'#1e1e1e',panel:'#252525',ink:'#ffffff',code:'#171717'});
+ expect(workspacePalette('black','light')).toMatchObject({background:'#ffffff',ink:'#1e1e1e'});
+ for(const mode of ['light','dark']){
+  const p=workspacePalette('black',mode),ui=workspaceControlPalette(mode,'black');
+  expect(contrast(ui['active-ink'],ui.active)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(ui['info-ink'],ui.info)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(p.accentInk,p.accent)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(p.muted,p.background)).toBeGreaterThanOrEqual(4.5);
+ }
+});

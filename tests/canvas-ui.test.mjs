@@ -598,7 +598,7 @@ test('light mode changes the canvas and persists without rewriting stored artwor
  await clickNamed('Switch to dark mode');
  expect(document.documentElement.classList.contains('dark')).toBe(true);
  expect(document.documentElement.classList.contains('light')).toBe(false);
- expect(named('Drawing canvas').dataset.background).toBe('#000000');
+ expect(named('Drawing canvas').dataset.background).toBe('#1e1e1e');
 });
 
 test('moving the open board also follows its destination workspace',async()=>{
@@ -906,7 +906,7 @@ test('reminders remain accessible in canvas and notes without modifying the boar
 test('Midnight updates logo and portalled dialog tokens, and releases them when the workspace closes',async()=>{
  const rootStyle=document.documentElement.style;const previous=rootStyle.getPropertyValue('--ui-accent');await renderBoard('canvas');
  await clickNamed('Canvas and notes themes');await clickNamed('Theme: Studio');await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Apply theme').click());await clickNamed('Close themes');
- expect(document.documentElement.dataset.workspaceUi).toBe('true');expect(rootStyle.getPropertyValue('--drawing-panel')).toBe('#000000');expect(rootStyle.getPropertyValue('--ui-accent')).toBe('#8eb4ff');expect(document.querySelector('[data-brand-mark] path').getAttribute('fill')).toBe('var(--ui-brand)');
+ expect(document.documentElement.dataset.workspaceUi).toBe('true');expect(rootStyle.getPropertyValue('--drawing-panel')).toBe('#252525');expect(rootStyle.getPropertyValue('--ui-accent')).toBe('#8eb4ff');expect(document.querySelector('[data-brand-mark] path').getAttribute('fill')).toBe('var(--ui-brand)');
  await clickNamed('Install web app');const dialog=document.querySelector('[aria-labelledby="install-web-app-title"]');expect(dialog.parentElement).toBe(document.body);
  await clickNamed('Close installation instructions');await clickNamed('Switch to light mode');expect(rootStyle.getPropertyValue('--ui-accent')).toBe('#305db5');
  await act(async()=>root.render(null));expect(rootStyle.getPropertyValue('--ui-accent')).toBe(previous);expect(document.documentElement.hasAttribute('data-workspace-ui')).toBe(false);
