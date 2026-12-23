@@ -68,7 +68,7 @@ test('light canvas changes background and neutral ink reversibly without mutatin
  const {canvasBackground,canvasElementAppearance}=await import('../draw/canvasAppearance.ts');
  const original={...rect,fill:'transparent',fillStyle:'none'};
  expect(canvasBackground(DEFAULT_BACKGROUND,'light')).toEqual({...DEFAULT_BACKGROUND,fill:'#ffffff'});
- expect(canvasBackground(DEFAULT_BACKGROUND,'dark')).toEqual({...DEFAULT_BACKGROUND,fill:'#000000'});
+ expect(canvasBackground(DEFAULT_BACKGROUND,'dark')).toEqual({...DEFAULT_BACKGROUND,fill:'#1e1e1e'});
  const custom={...DEFAULT_BACKGROUND,fill:'#ec4899',fillStyle:'crosshatch'};
  expect(canvasBackground(custom,'light')).toEqual(custom);
  const {ctx,strokes}=context();drawElement(ctx,original,{theme:'light'});
@@ -96,7 +96,7 @@ test('drawio export reflects light theme canvas background', async () => {
  const xml = boardToDrawio({ title: 'Test', elements: [], createdAt: 1, updatedAt: 1, id: '1', theme: 'light', viewMode: 'canvas', gridType: 'dot', snapToGrid: false, zoom: 1, panOffset: { x: 0, y: 0 } });
  expect(xml).toContain('background="#ffffff"');
  const darkXml = boardToDrawio({ title: 'Test', elements: [], createdAt: 1, updatedAt: 1, id: '1', theme: 'dark', viewMode: 'canvas', gridType: 'dot', snapToGrid: false, zoom: 1, panOffset: { x: 0, y: 0 } });
- expect(darkXml).toContain('background="#000000"');
+ expect(darkXml).toContain('background="#1e1e1e"');
 });
 
 test('canvas elements on light surfaces render legible borders, checkboxes, and quotes', async () => {

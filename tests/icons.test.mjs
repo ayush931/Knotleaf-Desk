@@ -179,7 +179,7 @@ test('light SVG export matches the white canvas and readable ink without changin
  const svg=boardToSvg([shape],false,[shape],undefined,'dot','light');
  expect(svg).toContain('fill="#ffffff"');expect(svg).toContain('stroke="#000000"');expect(shape.stroke).toBe('#FFFFFF');
  const dark=boardToSvg([shape],false,[shape],undefined,'dot','dark');
- expect(dark).toContain('fill="#000000"');expect(dark).toContain('stroke="#FFFFFF"');
+ expect(dark).toContain('fill="#1e1e1e"');expect(dark).toContain('stroke="#FFFFFF"');
 });
 
 test('fixed-size code SVG retains its source but clips it to the chosen viewport',()=>{
