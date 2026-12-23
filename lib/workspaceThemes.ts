@@ -11,7 +11,7 @@ export const WORKSPACE_THEMES = [
  {id:'aurora',name:'Aurora',description:'Deep northern night with cyan light and soft sky accents.'},
  {id:'citrus',name:'Neon',description:'Cool white or near-black with electric lime, cyan and pink.'},
  {id:'claude',name:'Claude',description:'Claude ivory or warm charcoal with Claude terracotta, olive and sky accents.'},
- {id:'carbon',name:'Carbon',description:'Editorial paper or #18181b carbon black with crimson, steel blue and amber accents.'},
+ {id:'carbon',name:'Carbon',description:'Editorial paper or #1a1a1a carbon black with crimson, steel blue and amber accents.'},
  {id:'blue',name:'Blue',description:'Balanced mid-tone slate blue with periwinkle, sky and warm gold accents.'},
 ] as const;
 export type WorkspaceTheme = typeof WORKSPACE_THEMES[number]['id'];
@@ -30,7 +30,7 @@ const palettes:Record<WorkspaceTheme,Record<Theme,WorkspacePalette>>={
  aurora:{dark:palette('#071318','#0d1f26','#2c5563','#effcff','#a9ccd6','#67e8f9','#052028','#06121a'),light:palette('#f5fcff','#ffffff','#bfe2ea','#0c2530','#4b6f7b','#0e7490','#ffffff','#e6f6fa')},
  citrus:{dark:palette('#07080a','#0f1114','#2c333a','#f4f7f0','#a9b1a3','#c6f432','#0b1000','#050607'),light:palette('#f6f8f2','#ffffff','#cfd8c2','#10140c','#545d4b','#456f0c','#ffffff','#edf1e6')},
  claude:{dark:palette('#1f1e1d','#262624','#4a4945','#faf9f5','#c2c0b6','#eba085','#1f1e1d','#191918'),light:palette('#faf9f5','#ffffff','#dedcd1','#141413','#6a6964','#a9502d','#ffffff','#f0eee6')},
- carbon:{dark:palette('#18181b','#202024','#3f3f46','#f4f4f5','#a1a1aa','#ff8585','#1f0606','#1c1c20'),light:palette('#f7f7f5','#ffffff','#d4d4d8','#1f1f24','#5c5c64','#c41c1c','#ffffff','#eeeeeb')},
+ carbon:{dark:palette('#1a1a1a','#222222','#404040','#f4f4f5','#a1a1aa','#ff8585','#1f0606','#141414'),light:palette('#f7f7f5','#ffffff','#d4d4d8','#1f1f24','#5c5c64','#c41c1c','#ffffff','#eeeeeb')},
  blue:{dark:palette('#243447','#2c3e54','#4c6582','#f8fbff','#b4c7dc','#cacdff','#13163b','#1e2c3d'),light:palette('#e8eff8','#f6f9fd','#b8c9de','#162436','#465970','#393fb8','#ffffff','#dce6f3')}
 };
 /** Clay was renamed to Claude; saved Clay choices keep working. */
