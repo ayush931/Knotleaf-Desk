@@ -220,13 +220,17 @@ export function textEdit(text:string,start:number,end:number,command:'enter'|'in
   return {text:text.slice(0,start)+insert+text.slice(end),start:caret,end:caret};
  }
 
+ return indentTextLines(text, start, end, command, true);
+}
+
+export function indentTextLines(text: string, start: number, end: number, command: 'indent' | 'outdent', renumberLists = false): TextEdit {
+ const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
  const last=end>start&&text[end-1]==='\n'?end-1:end;
  const rawChanges:{at:number;remove:number;insert:string;lineIdx:number;oldWidth:number;newWidth:number;isOrdered:boolean}[]=[];
  const allLines = text.split('\n');
- const origOffsets = lineOffsets(allLines);
- for(let at=lineStart;at<=last;){
-  const lineIdx = origOffsets.indexOf(at);
-  const lineText = lineIdx >= 0 ? allLines[lineIdx] : text.slice(at);
+ let lineIdx = text.slice(0, lineStart).split('\n').length - 1;
+ for(let at=lineStart;at<=last;lineIdx++){
+  const lineText = allLines[lineIdx];
   const oldWidth = lineIndentWidth(lineText);
   const remove=command==='outdent'?(lineText.match(/^( {1,2}|\t)/)?.[0].length||0):0;
   if(command==='indent'||remove){
@@ -241,7 +245,7 @@ export function textEdit(text:string,start:number,end:number,command:'enter'|'in
  const midStart = mapOffset(start, primaryChanges);
  const midEnd = mapOffset(end, primaryChanges);
 
- const orderedTouched = rawChanges.filter(c => c.isOrdered && c.lineIdx >= 0);
+ const orderedTouched = renumberLists ? rawChanges.filter(c => c.isOrdered && c.lineIdx >= 0) : [];
  if (orderedTouched.length) {
   const seeds: { line: number; width: number; resetToOne?: boolean }[] = [];
   for (const c of orderedTouched) {

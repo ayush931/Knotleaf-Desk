@@ -688,6 +688,33 @@ test('Appearance lets code cards shrink, fit and choose explicit black backgroun
  expect(document.querySelector('.code-source').style.height).toBe('32px');expect(named('Inline code editor').dataset.light).toBe('false');expect(named('Code source').value).toBe(card.text);
 });
 
+test('code Tab and Shift+Tab preserve selected lines and their selection direction', async () => {
+ const {CodeEditor} = await import('../components/CodeEditor.tsx');
+ const source = '7. first\n9. next\nlast';
+ function Card() {
+  const [value, onChange] = React.useState(source);
+  return React.createElement(CodeEditor, {value, onChange, language:'text', onClose(){}, x:0, y:0, width:240, height:100, zoom:1, fontSize:16});
+ }
+ await act(async () => root.render(React.createElement(Card)));
+ const editor = named('Code source');
+ const tab = shiftKey => act(async () => editor.dispatchEvent(new browser.KeyboardEvent('keydown', {key:'Tab', shiftKey, bubbles:true, cancelable:true})));
+ const end = source.indexOf('last');
+ editor.setSelectionRange(0, end, 'backward');
+ await tab(false);
+ expect(editor.value).toBe('  7. first\n  9. next\nlast');
+ expect([editor.selectionStart, editor.selectionEnd, editor.selectionDirection]).toEqual([2, end + 4, 'backward']);
+ await tab(true);
+ expect(editor.value).toBe(source);
+ expect([editor.selectionStart, editor.selectionEnd, editor.selectionDirection]).toEqual([0, end, 'backward']);
+ editor.setSelectionRange(0, 0);
+ await tab(true);
+ expect(editor.value).toBe(source);
+ await tab(false);
+ expect(editor.value).toBe('  ' + source);
+ await tab(true);
+ expect([editor.value, editor.selectionStart]).toEqual([source, 0]);
+});
+
 test('code focus restores caret and scroll without shifting its content box or closing on internal focus',async()=>{
  const {CodeEditor}=await import('../components/CodeEditor.tsx');let view,closed=0;
  for(const zoom of [.5,1,2]){
