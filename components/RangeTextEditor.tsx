@@ -7,15 +7,15 @@ import {fontCssStack} from '@/draw/fonts';
 import {editableText,textEdit,type TextEdit,type TextChange} from '@/lib/editableText';
 // Keep the existing editing commands and selection API backed by a native DOM range.
 export function RangeTextEditor({listLayout, textRanges, fontScale=1, light=false, normalWeight=500, onHistory, onBeforeEdit, ...props}:React.TextareaHTMLAttributes<HTMLTextAreaElement>&{ref:React.Ref<HTMLTextAreaElement>;listLayout?:DocumentLayout;textRanges?:TextRange[];fontScale?:number;light?:boolean;normalWeight?:number;onHistory?:(redo:boolean)=>void;onBeforeEdit?:(start:number,end:number,changes?:TextChange[])=>void}){
- const root=useRef<HTMLDivElement>(null), saved=useRef({start:0,end:0}), composing=useRef(false);
+ const root=useRef<HTMLDivElement>(null), saved=useRef({start:0,end:0,backward:false}), composing=useRef(false);
  const [compositionVersion,setCompositionVersion]=useState(0);
  const text=String(props.value||''),baseDecoration=String(props.style?.textDecoration||'');
  const selection=()=>{
   const el=root.current,sel=window.getSelection();if(!el||document.activeElement!==el||!sel?.rangeCount||!el.contains(sel.anchorNode)||!el.contains(sel.focusNode))return saved.current;
   const r=sel.getRangeAt(0),a=r.cloneRange(),b=r.cloneRange();a.selectNodeContents(el);a.setEnd(r.startContainer,r.startOffset);b.selectNodeContents(el);b.setEnd(r.endContainer,r.endOffset);
-  return saved.current={start:editableText(a.cloneContents(),true).length,end:editableText(b.cloneContents(),true).length};
+  return saved.current={start:editableText(a.cloneContents(),true).length,end:editableText(b.cloneContents(),true).length,backward:!r.collapsed && sel.focusNode===r.startContainer && sel.focusOffset===r.startOffset};
  };
- const restore=(start:number,end:number)=>{
+ const restore=(start:number,end:number,direction?:string)=>{
   const el=root.current;if(!el)return;const length=editableText(el).length;start=Math.max(0,Math.min(length,Number.isFinite(start)?Math.trunc(start):0));end=Math.max(start,Math.min(length,Number.isFinite(end)?Math.trunc(end):0));const walker=document.createTreeWalker(el,window.NodeFilter.SHOW_TEXT);const nodes:Text[]=[];while(walker.nextNode())nodes.push(walker.currentNode as Text);
   if(!nodes.length){el.insertBefore(document.createTextNode(''),el.firstChild);nodes.push(el.firstChild as Text);}
   const point=(offset:number):[Node,number]=>{
@@ -29,12 +29,16 @@ export function RangeTextEditor({listLayout, textRanges, fontScale=1, light=fals
    }
    return [nodes.at(-1)!,nodes.at(-1)!.length];
   };
-  const range=document.createRange();range.setStart(...point(start));range.setEnd(...point(end));const sel=window.getSelection();sel?.removeAllRanges();sel?.addRange(range);saved.current={start,end};
+  const sel=window.getSelection(),first=point(start),last=point(end);
+  const backward=start!==end && direction==='backward';
+  if(backward)sel?.setBaseAndExtent(...last,...first);
+  else sel?.setBaseAndExtent(...first,...last);
+  saved.current={start,end,backward};
  };
  const applyEdit=(edit:TextEdit)=>{
   const el=root.current;if(!el)return;
   const before=selection();onBeforeEdit?.(before.start,before.end,edit.changes);
-  el.textContent=edit.text;restore(edit.start,edit.end);
+  el.textContent=edit.text;restore(edit.start,edit.end,before.backward?"backward":"forward");
   props.onChange?.({target:el,currentTarget:el} as unknown as React.ChangeEvent<HTMLTextAreaElement>);
  };
  const insertText=(insert:string)=>{
@@ -109,10 +113,10 @@ export function RangeTextEditor({listLayout, textRanges, fontScale=1, light=fals
    }
   }
   if(!text || text.endsWith("\n")){const caret=document.createElement("br");caret.setAttribute("data-editor-caret","true");el.appendChild(caret);}
-  if(active)restore(old.start,old.end);
+  if(active)restore(old.start,old.end,old.backward?"backward":"forward");
  },[text,textRanges,fontScale,baseDecoration,light,normalWeight,compositionVersion,listLayout]);
  useLayoutEffect(()=>{
-  const el=root.current!;Object.defineProperties(el,{value:{configurable:true,get:()=>editableText(el)},selectionStart:{configurable:true,get:()=>selection().start,set:v=>restore(v,selection().end)},selectionEnd:{configurable:true,get:()=>selection().end,set:v=>restore(selection().start,v)}});
+  const el=root.current!;Object.defineProperties(el,{value:{configurable:true,get:()=>editableText(el)},selectionDirection:{configurable:true,get:()=>selection().backward?"backward":"forward"},selectionStart:{configurable:true,get:()=>selection().start,set:v=>restore(v,selection().end)},selectionEnd:{configurable:true,get:()=>selection().end,set:v=>restore(selection().start,v)}});
   Object.assign(el,{setSelectionRange:restore,select:()=>restore(0,editableText(el).length)});
   const beforeInput=(event:InputEvent)=>{
    if(composing.current||event.isComposing)return;
